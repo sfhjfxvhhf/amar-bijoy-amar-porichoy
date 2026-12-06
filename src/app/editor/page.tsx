@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
+const IMGBB_API_KEY = "7331838f5c1dfe8f7f34cfb8db9ae4ef";
+
 type Design = {
   id: string;
   name: string;
@@ -12,6 +14,12 @@ type CaptionCategory = {
   id: string;
   label: string;
   items: string[];
+};
+
+type ImgbbShareResult = {
+  directUrl: string;
+  viewerUrl: string;
+  appShareUrl: string;
 };
 
 const designs: Design[] = [
@@ -57,6 +65,13 @@ const captionCategories: CaptionCategory[] = [
       "ইতিহাসের পাতায় রক্তে লেখা এক অমর গৌরবগাথা—মহান বিজয় দিবস।",
     ],
   },
+];
+
+const loadingMessages = [
+  "লাখো প্রাণের বিনিময়ে অর্জিত লাল-সবুজের বাংলাদেশ...",
+  "আপনার বিজয়ের পোস্টারটি ক্লাউডে সংরক্ষণ হচ্ছে...",
+  "শেয়ার করার জন্য স্থায়ী লিংক তৈরি হচ্ছে...",
+  "আর মাত্র কয়েক মুহূর্ত! বিজয়ের শুভেচ্ছা...",
 ];
 
 const BD_MAP_POINTS: [number, number][] = [
@@ -1342,40 +1357,61 @@ export default function EditorPage() {
   const [posX, setPosX] = useState(0);
   const [posY, setPosY] = useState(0);
 
-  const [generatedLink, setGeneratedLink] = useState("");
-  const [linkCopied, setLinkCopied] = useState(false);
+  // ImgBB শেয়ার ও লোডিং স্টেট
+  const [isUploading, setIsUploading] = useState(false);
+  const [loadingMsgIndex, setLoadingMsgIndex] = useState(0);
+  const [uploadError, setUploadError] = useState("");
+  const [imgbbResult, setImgbbResult] = useState<ImgbbShareResult | null>(null);
+  const [copiedType, setCopiedType] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState("");
-  const [isFromSharedLink, setIsFromSharedLink] = useState(false);
 
-  // শেয়ার করা লিংক থেকে তথ্য লোড করা
+  // শেয়ার করা লিংক থেকে আসা পোস্টার দেখার স্টেট
+  const [sharedPosterImg, setSharedPosterImg] = useState("");
+  const [sharedSenderName, setSharedSenderName] = useState("");
+
+  // লোডিং এনিমেশনের বার্তা ঘোরানো
+  useEffect(() => {
+    if (!isUploading) return;
+    const interval = setInterval(() => {
+      setLoadingMsgIndex((prev) => (prev + 1) % loadingMessages.length);
+    }, 1500);
+    return () => clearInterval(interval);
+  }, [isUploading]);
+
+  // শেয়ার করা লিংক থেকে তথ্য বা ছবি লোড করা
   useEffect(() => {
     if (typeof window === "undefined") return;
     const timer = setTimeout(() => {
       const params = new URLSearchParams(window.location.search);
+      const posterParam = params.get("poster");
       const d = params.get("design");
       const n = params.get("name");
       const dist = params.get("district");
       const c = params.get("caption");
 
-      let hasShared = false;
+      if (posterParam) {
+        setSharedPosterImg(posterParam);
+        if (n) setSharedSenderName(n);
+      }
+
+      let hasTemplateParams = false;
       if (d && designs.some((item) => item.id === d)) {
         setDesign(d);
-        hasShared = true;
+        hasTemplateParams = true;
       }
       if (n) {
         setName(n);
-        hasShared = true;
+        hasTemplateParams = true;
       }
       if (dist) {
         setDistrict(dist);
-        hasShared = true;
+        hasTemplateParams = true;
       }
       if (c) {
         setCaption(c);
-        hasShared = true;
+        hasTemplateParams = true;
       }
-      if (hasShared) {
-        setIsFromSharedLink(true);
+      if (!posterParam && hasTemplateParams) {
         setStep(4);
       }
     }, 0);
@@ -1438,7 +1474,7 @@ export default function EditorPage() {
 
   const activeImg = photo ? loadedImg : null;
 
-  // ক্যানভাস সবসময় রেন্ডার রাখা যাতে স্টেপ বদলানো মাত্রই দেখায়
+  // ক্যানভাস রেন্ডারিং
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1478,10 +1514,12 @@ export default function EditorPage() {
   function nudgePosition(dx: number, dy: number) {
     setPosX((x) => clamp(x + dx, -100, 100));
     setPosY((y) => clamp(y + dy, -100, 100));
+    setImgbbResult(null);
   }
 
   function nudgeZoom(delta: number) {
     setZoom((z) => Number(clamp(z + delta, 1, 3).toFixed(1)));
+    setImgbbResult(null);
   }
 
   function uploadPhoto(e: ChangeEvent<HTMLInputElement>) {
@@ -1499,8 +1537,17 @@ export default function EditorPage() {
       setZoom(1);
       setPosX(0);
       setPosY(0);
+      setImgbbResult(null);
     };
     reader.readAsDataURL(file);
+  }
+
+  function copyText(text: string, tag: string) {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedType(tag);
+    setTimeout(() => setCopiedType(null), 2000);
   }
 
   function copyCaption(text: string, id: string) {
@@ -1511,31 +1558,6 @@ export default function EditorPage() {
     setTimeout(() => setCopiedIdx(null), 1600);
   }
 
-  function buildShareUrl() {
-    if (typeof window === "undefined") return "";
-    const params = new URLSearchParams();
-    params.set("design", design);
-    if (name.trim()) params.set("name", name.trim());
-    if (district.trim()) params.set("district", district.trim());
-    if (caption.trim()) params.set("caption", caption.trim());
-    return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
-  }
-
-  function createShareLink() {
-    const url = buildShareUrl();
-    setGeneratedLink(url);
-    setLinkCopied(false);
-  }
-
-  function copyShareLink() {
-    if (!generatedLink) return;
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(generatedLink).catch(() => {});
-    }
-    setLinkCopied(true);
-    setTimeout(() => setLinkCopied(false), 2000);
-  }
-
   function downloadPoster() {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1544,6 +1566,68 @@ export default function EditorPage() {
     link.download = `amar-bijoy-${design}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
+  }
+
+  // ImgBB API v1 ব্যবহার করে আসল পোস্টার ছবি আপলোড ও লিংক তৈরি
+  async function uploadToImgbbAndCreateLink() {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    setIsUploading(true);
+    setLoadingMsgIndex(0);
+    setUploadError("");
+
+    try {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/png")
+      );
+      if (!blob) throw new Error("পোস্টার তৈরি করা যায়নি।");
+
+      const formData = new FormData();
+      formData.append("key", IMGBB_API_KEY);
+      formData.append("image", blob, `amar-bijoy-${design}.png`);
+      formData.append("name", `amar-bijoy-${design}-${Date.now()}`);
+
+      const response = await fetch("https://api.imgbb.com/1/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const json = await response.json();
+
+      if (!response.ok || !json?.success || !json?.data?.url) {
+        throw new Error(
+          json?.error?.message || "ছবি আপলোড করতে সমস্যা হয়েছে।"
+        );
+      }
+
+      const directUrl: string = json.data.url;
+      const viewerUrl: string = json.data.url_viewer || json.data.url;
+
+      const appParams = new URLSearchParams();
+      appParams.set("poster", directUrl);
+      appParams.set("design", design);
+      if (name.trim()) appParams.set("name", name.trim());
+
+      const appShareUrl =
+        typeof window !== "undefined"
+          ? `${window.location.origin}${window.location.pathname}?${appParams.toString()}`
+          : viewerUrl;
+
+      setImgbbResult({
+        directUrl,
+        viewerUrl,
+        appShareUrl,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।";
+      setUploadError(msg);
+    } finally {
+      setIsUploading(false);
+    }
   }
 
   async function sharePosterImage() {
@@ -1575,23 +1659,9 @@ export default function EditorPage() {
           files: [file],
         });
         setShareStatus("শেয়ার সম্পন্ন ✓");
-      } else if (typeof navigator !== "undefined" && navigator.share) {
-        const url = buildShareUrl();
-        setGeneratedLink(url);
-        await navigator.share({
-          title: "আমার বিজয়, আমার পরিচয় 🇧🇩",
-          text: shareText,
-          url,
-        });
-        setShareStatus("শেয়ার সম্পন্ন ✓");
       } else {
-        downloadPoster();
-        const url = buildShareUrl();
-        setGeneratedLink(url);
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText(url).catch(() => {});
-        }
-        setShareStatus("ছবি ডাউনলোড ও লিংক তৈরি হয়েছে ✓");
+        await uploadToImgbbAndCreateLink();
+        setShareStatus("লিংক তৈরি হয়েছে ✓");
       }
     } catch {
       setShareStatus("");
@@ -1605,6 +1675,61 @@ export default function EditorPage() {
 
   return (
     <main className="min-h-screen bg-slate-100 px-3 py-4">
+      {/* ================================================================= */}
+      {/* দেশের জন্য বিশেষ লাল-সবুজের লোডিং এনিমেশন (ImgBB আপলোডের সময়) */}
+      {/* ================================================================= */}
+      {isUploading && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-emerald-950/85 p-4 backdrop-blur-md">
+          <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border-2 border-amber-300/60 bg-gradient-to-b from-[#043b24] via-[#022416] to-[#01160d] p-7 text-center text-white shadow-2xl">
+            {/* ঘূর্ণায়মান সোনালী আলোকরশ্মি */}
+            <div
+              className="pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full opacity-20"
+              style={{
+                background:
+                  "repeating-conic-gradient(from 0deg, #fde68a 0deg 10deg, transparent 10deg 25deg)",
+                animation: "spin 16s linear infinite",
+              }}
+            />
+
+            {/* লাল-সবুজের অ্যানিমেটেড এমব্লেম */}
+            <div className="relative mx-auto mb-5 flex h-28 w-28 items-center justify-center">
+              {/* বাইরের ঘূর্ণায়মান বর্ডার */}
+              <div className="absolute inset-0 animate-spin rounded-full border-4 border-dashed border-amber-300/80 border-t-red-500" />
+              {/* পালস হওয়া সবুজ বৃত্ত */}
+              <div className="absolute inset-2 animate-pulse rounded-full bg-emerald-700/60" />
+              {/* ভেতরের রক্তিম সূর্য ও বাংলাদেশের পতাকা */}
+              <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-red-700 shadow-[0_0_28px_rgba(239,68,68,0.85)]">
+                <svg
+                  viewBox="0 0 60 36"
+                  className="h-7 w-11 rounded shadow-md"
+                  aria-hidden="true"
+                >
+                  <rect width="60" height="36" fill="#006a4e" />
+                  <circle cx="27" cy="18" r="10.5" fill="#f42a41" />
+                </svg>
+              </div>
+            </div>
+
+            <h3 className="relative text-lg font-bold text-amber-200">
+              বিজয়ের পোস্টার আপলোড হচ্ছে
+            </h3>
+
+            <p className="relative mt-2 min-h-[40px] text-sm font-medium text-emerald-100">
+              {loadingMessages[loadingMsgIndex]}
+            </p>
+
+            {/* লাল-সবুজের অ্যানিমেটেড প্রগ্রেস বার */}
+            <div className="relative mt-4 h-2.5 w-full overflow-hidden rounded-full border border-amber-300/30 bg-emerald-950">
+              <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-emerald-500 via-red-500 to-amber-300" />
+            </div>
+
+            <p className="relative mt-3 text-[11px] text-emerald-200/80">
+              অনুগ্রহ করে কয়েক সেকেন্ড অপেক্ষা করুন 🇧🇩
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="mx-auto max-w-2xl space-y-4">
         <header className="rounded-2xl bg-green-900 px-4 py-4 text-center text-white shadow-lg">
           <div className="flex items-center justify-center gap-2">
@@ -1618,489 +1743,601 @@ export default function EditorPage() {
           </p>
         </header>
 
-        {/* ধাপে ধাপে নেভিগেশন বার */}
-        <nav className="sticky top-2 z-20 grid grid-cols-4 gap-1.5 rounded-2xl bg-white/95 p-2 shadow-md backdrop-blur">
-          {steps.map((s) => (
-            <button
-              type="button"
-              key={s.id}
-              onClick={() => goToStep(s.id)}
-              className={`cursor-pointer rounded-xl px-1.5 py-2 text-center text-xs font-bold transition sm:text-sm ${
-                step === s.id
-                  ? "bg-green-700 text-white shadow"
-                  : "bg-slate-100 text-slate-700 hover:bg-green-50"
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </nav>
-
-        {isFromSharedLink && !photo && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-green-300 bg-green-50 p-3 text-sm text-green-900 shadow-sm">
-            <span>🔗 শেয়ার করা ডিজাইন! নিজের ছবি বসাতে ধাপ ১-এ যান।</span>
-            <button
-              type="button"
-              onClick={() => goToStep(1)}
-              className="cursor-pointer rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white"
-            >
-              📷 ছবি যোগ করুন
-            </button>
-          </div>
-        )}
-
-        {/* ধাপ ১: আপনার তথ্য ও ছবি */}
-        {step === 1 && (
-          <section className="space-y-4 rounded-2xl bg-white p-4 shadow">
-            <h2 className="text-xl font-bold text-green-900">
-              ১. আপনার তথ্য ও ছবি
-            </h2>
-
-            <div>
-              <label className="mb-1.5 block font-semibold text-slate-700">
-                নিজের ছবি আপলোড করুন
-              </label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={uploadPhoto}
-                className="w-full rounded-xl border border-dashed border-green-500 bg-green-50/40 p-3 text-sm"
-              />
-              {photo && (
-                <p className="mt-1.5 text-xs font-semibold text-green-700">
-                  ✓ ছবি আপলোড সম্পন্ন হয়েছে!
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-semibold text-slate-700">
-                আপনার নাম
-              </label>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="আপনার নাম লিখুন"
-                className="w-full rounded-xl border p-3"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-semibold text-slate-700">
-                আপনার জেলা
-              </label>
-              <input
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="আপনার জেলার নাম লিখুন"
-                className="w-full rounded-xl border p-3"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => goToStep(2)}
-              className="w-full cursor-pointer rounded-xl bg-green-700 p-3.5 text-base font-bold text-white shadow transition hover:bg-green-800 active:scale-95"
-            >
-              পরবর্তী ধাপ: ডিজাইন বাছাই ▶
-            </button>
-          </section>
-        )}
-
-        {/* লাইভ পোস্টার প্রিভিউ (ক্যানভাস সবসময় মাউন্ট করা থাকে) */}
-        <section
-          className={
-            step >= 2 ? "rounded-2xl bg-white p-3 shadow" : "hidden"
-          }
-        >
-          <div className="mb-2 flex items-center justify-between px-1">
-            <span className="text-sm font-bold text-green-900">
-              লাইভ পোস্টার প্রিভিউ
-            </span>
-            <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">
-              {designs.find((d) => d.id === design)?.name}
-            </span>
-          </div>
-
-          <canvas
-            ref={canvasRef}
-            width={1080}
-            height={1350}
-            className="w-full rounded-xl border shadow"
-          />
-        </section>
-
-        {/* ধাপ ২: ডিজাইন নির্বাচন */}
-        {step === 2 && (
-          <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
-            <h2 className="text-xl font-bold text-green-900">
-              ২. ডিজাইন নির্বাচন (৬টি টেমপ্লেট)
-            </h2>
-
-            <div className="grid grid-cols-2 gap-3">
-              {designs.map((item) => (
-                <button
-                  type="button"
-                  key={item.id}
-                  onClick={() => setDesign(item.id)}
-                  className={`flex cursor-pointer flex-col items-start rounded-xl border-2 p-3 text-left transition ${
-                    design === item.id
-                      ? "border-green-700 bg-green-100 text-green-900 shadow-sm"
-                      : "border-slate-200 bg-white hover:border-green-300"
-                  }`}
-                >
-                  <span className="text-sm font-bold">{item.name}</span>
-                  <span className="mt-1 rounded bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-green-800">
-                    {item.tag}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => goToStep(1)}
-                className="w-1/3 cursor-pointer rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
-              >
-                ◀ আগের ধাপ
-              </button>
-              <button
-                type="button"
-                onClick={() => goToStep(3)}
-                className="w-2/3 cursor-pointer rounded-xl bg-green-700 p-3 text-sm font-bold text-white shadow hover:bg-green-800"
-              >
-                পরবর্তী: ক্যাপশন বাছাই ▶
-              </button>
-            </div>
-          </section>
-        )}
-
-        {/* ধাপ ৩: বিজয়ের ক্যাপশন / বাণী */}
-        {step === 3 && (
-          <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold text-green-900">
-                ৩. বিজয়ের ক্যাপশন / বাণী
+        {/* =============================================================== */}
+        {/* কেউ শেয়ার করা লিংক খুললে সরাসরি তার বন্ধুর পোস্টার দেখাবে */}
+        {/* =============================================================== */}
+        {sharedPosterImg ? (
+          <section className="space-y-4 rounded-2xl border-2 border-green-600 bg-white p-4 shadow-lg">
+            <div className="text-center">
+              <span className="inline-block rounded-full bg-red-100 px-3 py-1 text-xs font-bold text-red-700">
+                🇧🇩 মহান বিজয় দিবসের শুভেচ্ছা
+              </span>
+              <h2 className="mt-2 text-lg font-bold text-green-900">
+                {sharedSenderName
+                  ? `${sharedSenderName}-এর তৈরি বিজয় পোস্টার`
+                  : "শেয়ার করা বিজয় দিবসের পোস্টার"}
               </h2>
-              {caption && (
-                <button
-                  type="button"
-                  onClick={() => setCaption("")}
-                  className="cursor-pointer rounded-lg bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-                >
-                  ডিফল্টে ফিরুন
-                </button>
-              )}
             </div>
 
-            <input
-              value={caption}
-              onChange={(e) => setCaption(e.target.value)}
-              placeholder="নিজের ক্যাপশন লিখুন বা নিচ থেকে বাছাই করুন..."
-              className="w-full rounded-xl border p-3 text-sm"
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={sharedPosterImg}
+              alt="শেয়ার করা বিজয় দিবসের পোস্টার"
+              className="w-full rounded-xl border shadow"
             />
 
-            <div className="flex flex-wrap gap-2">
-              {captionCategories.map((cat) => (
-                <button
-                  type="button"
-                  key={cat.id}
-                  onClick={() => setActiveTab(cat.id)}
-                  className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                    activeTab === cat.id
-                      ? "bg-green-700 text-white"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-2">
-              {currentCaptions.map((item, idx) => {
-                const key = `${activeTab}-${idx}`;
-                const selected = caption === item;
-                return (
-                  <div
-                    key={key}
-                    className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 text-sm transition ${
-                      selected
-                        ? "border-green-600 bg-green-50 text-green-950"
-                        : "border-slate-200 bg-slate-50 hover:border-green-300"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setCaption(item)}
-                      className="flex-1 cursor-pointer text-left leading-snug"
-                    >
-                      {item}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => copyCaption(item, key)}
-                      className="shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                    >
-                      {copiedIdx === key ? "কপি ✓" : "কপি"}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex gap-2 pt-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <a
+                href={sharedPosterImg}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center rounded-xl bg-slate-800 p-3.5 text-sm font-bold text-white shadow"
+              >
+                🔍 বড় করে দেখুন / সেভ করুন
+              </a>
               <button
                 type="button"
-                onClick={() => goToStep(2)}
-                className="w-1/3 cursor-pointer rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
+                onClick={() => {
+                  setSharedPosterImg("");
+                  goToStep(1);
+                }}
+                className="cursor-pointer rounded-xl bg-green-700 p-3.5 text-sm font-bold text-white shadow hover:bg-green-800"
               >
-                ◀ আগের ধাপ
-              </button>
-              <button
-                type="button"
-                onClick={() => goToStep(4)}
-                className="w-2/3 cursor-pointer rounded-xl bg-green-700 p-3 text-sm font-bold text-white shadow hover:bg-green-800"
-              >
-                পরবর্তী: ছবি সাজান ও শেয়ার ▶
+                ✨ নিজের ছবি দিয়ে তৈরি করুন
               </button>
             </div>
           </section>
-        )}
-
-        {/* ধাপ ৪: পোস্টারের নিচেই ছবি সাজান + ডাউনলোড + শেয়ার + লিংক */}
-        {step === 4 && (
+        ) : (
           <>
-            <section className="space-y-4 rounded-2xl bg-white p-4 shadow">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-green-900">
-                  ৪. ছবি সাজান (পোস্টার দেখে সরান)
-                </h2>
+            {/* ধাপে ধাপে নেভিগেশন বার */}
+            <nav className="sticky top-2 z-20 grid grid-cols-4 gap-1.5 rounded-2xl bg-white/95 p-2 shadow-md backdrop-blur">
+              {steps.map((s) => (
                 <button
                   type="button"
-                  onClick={() => {
-                    setZoom(1);
-                    setPosX(0);
-                    setPosY(0);
-                  }}
-                  className="cursor-pointer rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-300"
+                  key={s.id}
+                  onClick={() => goToStep(s.id)}
+                  className={`cursor-pointer rounded-xl px-1.5 py-2 text-center text-xs font-bold transition sm:text-sm ${
+                    step === s.id
+                      ? "bg-green-700 text-white shadow"
+                      : "bg-slate-100 text-slate-700 hover:bg-green-50"
+                  }`}
                 >
-                  ↺ রিসেট
+                  {s.label}
                 </button>
+              ))}
+            </nav>
+
+            {/* ধাপ ১: আপনার তথ্য ও ছবি */}
+            {step === 1 && (
+              <section className="space-y-4 rounded-2xl bg-white p-4 shadow">
+                <h2 className="text-xl font-bold text-green-900">
+                  ১. আপনার তথ্য ও ছবি
+                </h2>
+
+                <div>
+                  <label className="mb-1.5 block font-semibold text-slate-700">
+                    নিজের ছবি আপলোড করুন
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={uploadPhoto}
+                    className="w-full rounded-xl border border-dashed border-green-500 bg-green-50/40 p-3 text-sm"
+                  />
+                  {photo && (
+                    <p className="mt-1.5 text-xs font-semibold text-green-700">
+                      ✓ ছবি আপলোড সম্পন্ন হয়েছে!
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-sm font-semibold text-slate-700">
+                    আপনার নাম
+                  </label>
+                  <input
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      setImgbbResult(null);
+                    }}
+                    placeholder="আপনার নাম লিখুন"
+                    className="w-full rounded-xl border p-3"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-sm font-semibold text-slate-700">
+                    আপনার জেলা
+                  </label>
+                  <input
+                    value={district}
+                    onChange={(e) => {
+                      setDistrict(e.target.value);
+                      setImgbbResult(null);
+                    }}
+                    placeholder="আপনার জেলার নাম লিখুন"
+                    className="w-full rounded-xl border p-3"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => goToStep(2)}
+                  className="w-full cursor-pointer rounded-xl bg-green-700 p-3.5 text-base font-bold text-white shadow transition hover:bg-green-800 active:scale-95"
+                >
+                  পরবর্তী ধাপ: ডিজাইন বাছাই ▶
+                </button>
+              </section>
+            )}
+
+            {/* লাইভ পোস্টার প্রিভিউ (ক্যানভাস সবসময় মাউন্ট থাকে) */}
+            <section
+              className={
+                step >= 2 ? "rounded-2xl bg-white p-3 shadow" : "hidden"
+              }
+            >
+              <div className="mb-2 flex items-center justify-between px-1">
+                <span className="text-sm font-bold text-green-900">
+                  লাইভ পোস্টার প্রিভিউ
+                </span>
+                <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">
+                  {designs.find((d) => d.id === design)?.name}
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
-                <div className="flex flex-col items-center justify-center">
-                  <span className="mb-2 text-xs font-bold text-slate-600">
-                    তীর বাটনে (∆) ছবি সরান
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <div />
+              <canvas
+                ref={canvasRef}
+                width={1080}
+                height={1350}
+                className="w-full rounded-xl border shadow"
+              />
+            </section>
+
+            {/* ধাপ ২: ডিজাইন নির্বাচন */}
+            {step === 2 && (
+              <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
+                <h2 className="text-xl font-bold text-green-900">
+                  ২. ডিজাইন নির্বাচন (৬টি টেমপ্লেট)
+                </h2>
+
+                <div className="grid grid-cols-2 gap-3">
+                  {designs.map((item) => (
                     <button
                       type="button"
-                      onClick={() => nudgePosition(0, -6)}
-                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
-                      aria-label="উপরে সরান"
+                      key={item.id}
+                      onClick={() => {
+                        setDesign(item.id);
+                        setImgbbResult(null);
+                      }}
+                      className={`flex cursor-pointer flex-col items-start rounded-xl border-2 p-3 text-left transition ${
+                        design === item.id
+                          ? "border-green-700 bg-green-100 text-green-900 shadow-sm"
+                          : "border-slate-200 bg-white hover:border-green-300"
+                      }`}
                     >
-                      ▲
+                      <span className="text-sm font-bold">{item.name}</span>
+                      <span className="mt-1 rounded bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-green-800">
+                        {item.tag}
+                      </span>
                     </button>
-                    <div />
-                    <button
-                      type="button"
-                      onClick={() => nudgePosition(-6, 0)}
-                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
-                      aria-label="বামে সরান"
-                    >
-                      ◀
-                    </button>
+                  ))}
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => goToStep(1)}
+                    className="w-1/3 cursor-pointer rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
+                  >
+                    ◀ আগের ধাপ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goToStep(3)}
+                    className="w-2/3 cursor-pointer rounded-xl bg-green-700 p-3 text-sm font-bold text-white shadow hover:bg-green-800"
+                  >
+                    পরবর্তী: ক্যাপশন বাছাই ▶
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* ধাপ ৩: বিজয়ের ক্যাপশন / বাণী */}
+            {step === 3 && (
+              <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xl font-bold text-green-900">
+                    ৩. বিজয়ের ক্যাপশন / বাণী
+                  </h2>
+                  {caption && (
                     <button
                       type="button"
                       onClick={() => {
-                        setPosX(0);
-                        setPosY(0);
+                        setCaption("");
+                        setImgbbResult(null);
                       }}
-                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl bg-green-100 text-sm font-bold text-green-900 active:scale-95"
-                      title="মাঝে আনুন"
+                      className="cursor-pointer rounded-lg bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
                     >
-                      ●
+                      ডিফল্টে ফিরুন
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => nudgePosition(6, 0)}
-                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
-                      aria-label="ডানে সরান"
-                    >
-                      ▶
-                    </button>
-                    <div />
-                    <button
-                      type="button"
-                      onClick={() => nudgePosition(0, 6)}
-                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
-                      aria-label="নিচে সরান"
-                    >
-                      ▼
-                    </button>
-                    <div />
-                  </div>
+                  )}
                 </div>
 
-                <div className="space-y-3">
-                  <div>
-                    <div className="mb-1 flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-700">
-                        Zoom: {zoom.toFixed(1)}x
-                      </span>
-                      <div className="flex gap-1.5">
+                <input
+                  value={caption}
+                  onChange={(e) => {
+                    setCaption(e.target.value);
+                    setImgbbResult(null);
+                  }}
+                  placeholder="নিজের ক্যাপশন লিখুন বা নিচ থেকে বাছাই করুন..."
+                  className="w-full rounded-xl border p-3 text-sm"
+                />
+
+                <div className="flex flex-wrap gap-2">
+                  {captionCategories.map((cat) => (
+                    <button
+                      type="button"
+                      key={cat.id}
+                      onClick={() => setActiveTab(cat.id)}
+                      className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                        activeTab === cat.id
+                          ? "bg-green-700 text-white"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2">
+                  {currentCaptions.map((item, idx) => {
+                    const key = `${activeTab}-${idx}`;
+                    const selected = caption === item;
+                    return (
+                      <div
+                        key={key}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 text-sm transition ${
+                          selected
+                            ? "border-green-600 bg-green-50 text-green-950"
+                            : "border-slate-200 bg-slate-50 hover:border-green-300"
+                        }`}
+                      >
                         <button
                           type="button"
-                          onClick={() => nudgeZoom(-0.1)}
-                          className="cursor-pointer rounded-lg border bg-white px-2.5 py-0.5 text-sm font-bold shadow-sm active:scale-95"
+                          onClick={() => {
+                            setCaption(item);
+                            setImgbbResult(null);
+                          }}
+                          className="flex-1 cursor-pointer text-left leading-snug"
                         >
-                          −
+                          {item}
                         </button>
                         <button
                           type="button"
-                          onClick={() => nudgeZoom(0.1)}
-                          className="cursor-pointer rounded-lg border bg-white px-2.5 py-0.5 text-sm font-bold shadow-sm active:scale-95"
+                          onClick={() => copyCaption(item, key)}
+                          className="shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                         >
-                          +
+                          {copiedIdx === key ? "কপি ✓" : "কপি"}
                         </button>
                       </div>
-                    </div>
-                    <input
-                      type="range"
-                      min="1"
-                      max="3"
-                      step="0.1"
-                      value={zoom}
-                      onChange={(e) => setZoom(Number(e.target.value))}
-                      className="w-full accent-green-700"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-700">
-                      ডানে-বামে: {posX}
-                    </label>
-                    <input
-                      type="range"
-                      min="-100"
-                      max="100"
-                      value={posX}
-                      onChange={(e) => setPosX(Number(e.target.value))}
-                      className="w-full accent-green-700"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-700">
-                      উপরে-নিচে: {posY}
-                    </label>
-                    <input
-                      type="range"
-                      min="-100"
-                      max="100"
-                      value={posY}
-                      onChange={(e) => setPosY(Number(e.target.value))}
-                      className="w-full accent-green-700"
-                    />
-                  </div>
+                    );
+                  })}
                 </div>
-              </div>
-            </section>
 
-            <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={downloadPoster}
-                  className="w-full cursor-pointer rounded-xl bg-green-700 p-4 text-base font-bold text-white shadow-lg transition hover:bg-green-800 active:scale-95"
-                >
-                  ⬇ ছবি ডাউনলোড করুন
-                </button>
-
-                <button
-                  type="button"
-                  onClick={sharePosterImage}
-                  className="w-full cursor-pointer rounded-xl bg-red-600 p-4 text-base font-bold text-white shadow-lg transition hover:bg-red-700 active:scale-95"
-                >
-                  📤 ছবি শেয়ার করুন
-                </button>
-              </div>
-
-              {shareStatus && (
-                <p className="text-center text-xs font-bold text-green-700">
-                  {shareStatus}
-                </p>
-              )}
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-slate-800">
-                    🚩 বন্ধুদের জন্য পোস্টার লিংক
-                  </span>
+                <div className="flex gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={createShareLink}
-                    className="cursor-pointer rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-slate-900 active:scale-95"
+                    onClick={() => goToStep(2)}
+                    className="w-1/3 cursor-pointer rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
                   >
-                    🔗 লিংক তৈরি করুন
+                    ◀ আগের ধাপ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goToStep(4)}
+                    className="w-2/3 cursor-pointer rounded-xl bg-green-700 p-3 text-sm font-bold text-white shadow hover:bg-green-800"
+                  >
+                    পরবর্তী: ছবি সাজান ও শেয়ার ▶
                   </button>
                 </div>
+              </section>
+            )}
 
-                {generatedLink && (
-                  <div className="mt-3 space-y-2">
-                    <div className="flex gap-2">
-                      <input
-                        readOnly
-                        value={generatedLink}
-                        className="w-full rounded-lg border bg-white px-2.5 py-2 text-xs text-slate-700"
-                      />
+            {/* ধাপ ৪: পোস্টারের নিচেই ছবি সাজান + ডাউনলোড + শেয়ার + ImgBB লিংক */}
+            {step === 4 && (
+              <>
+                <section className="space-y-4 rounded-2xl bg-white p-4 shadow">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xl font-bold text-green-900">
+                      ৪. ছবি সাজান (পোস্টার দেখে সরান)
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setZoom(1);
+                        setPosX(0);
+                        setPosY(0);
+                        setImgbbResult(null);
+                      }}
+                      className="cursor-pointer rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-300"
+                    >
+                      ↺ রিসেট
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
+                    <div className="flex flex-col items-center justify-center">
+                      <span className="mb-2 text-xs font-bold text-slate-600">
+                        তীর বাটনে (∆) ছবি সরান
+                      </span>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <div />
+                        <button
+                          type="button"
+                          onClick={() => nudgePosition(0, -6)}
+                          className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
+                          aria-label="উপরে সরান"
+                        >
+                          ▲
+                        </button>
+                        <div />
+                        <button
+                          type="button"
+                          onClick={() => nudgePosition(-6, 0)}
+                          className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
+                          aria-label="বামে সরান"
+                        >
+                          ◀
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPosX(0);
+                            setPosY(0);
+                            setImgbbResult(null);
+                          }}
+                          className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl bg-green-100 text-sm font-bold text-green-900 active:scale-95"
+                          title="মাঝে আনুন"
+                        >
+                          ●
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => nudgePosition(6, 0)}
+                          className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
+                          aria-label="ডানে সরান"
+                        >
+                          ▶
+                        </button>
+                        <div />
+                        <button
+                          type="button"
+                          onClick={() => nudgePosition(0, 6)}
+                          className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
+                          aria-label="নিচে সরান"
+                        >
+                          ▼
+                        </button>
+                        <div />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-700">
+                            Zoom: {zoom.toFixed(1)}x
+                          </span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => nudgeZoom(-0.1)}
+                              className="cursor-pointer rounded-lg border bg-white px-2.5 py-0.5 text-sm font-bold shadow-sm active:scale-95"
+                            >
+                              −
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => nudgeZoom(0.1)}
+                              className="cursor-pointer rounded-lg border bg-white px-2.5 py-0.5 text-sm font-bold shadow-sm active:scale-95"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min="1"
+                          max="3"
+                          step="0.1"
+                          value={zoom}
+                          onChange={(e) => {
+                            setZoom(Number(e.target.value));
+                            setImgbbResult(null);
+                          }}
+                          className="w-full accent-green-700"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">
+                          ডানে-বামে: {posX}
+                        </label>
+                        <input
+                          type="range"
+                          min="-100"
+                          max="100"
+                          value={posX}
+                          onChange={(e) => {
+                            setPosX(Number(e.target.value));
+                            setImgbbResult(null);
+                          }}
+                          className="w-full accent-green-700"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">
+                          উপরে-নিচে: {posY}
+                        </label>
+                        <input
+                          type="range"
+                          min="-100"
+                          max="100"
+                          value={posY}
+                          onChange={(e) => {
+                            setPosY(Number(e.target.value));
+                            setImgbbResult(null);
+                          }}
+                          className="w-full accent-green-700"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* ডাউনলোড, শেয়ার ও ImgBB ছবিসহ লিংক */}
+                <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={downloadPoster}
+                      className="w-full cursor-pointer rounded-xl bg-green-700 p-4 text-base font-bold text-white shadow-lg transition hover:bg-green-800 active:scale-95"
+                    >
+                      ⬇ ছবি ডাউনলোড করুন
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={sharePosterImage}
+                      className="w-full cursor-pointer rounded-xl bg-red-600 p-4 text-base font-bold text-white shadow-lg transition hover:bg-red-700 active:scale-95"
+                    >
+                      📤 ছবি শেয়ার করুন
+                    </button>
+                  </div>
+
+                  {shareStatus && (
+                    <p className="text-center text-xs font-bold text-green-700">
+                      {shareStatus}
+                    </p>
+                  )}
+
+                  {/* ImgBB লিংক তৈরি সেকশন */}
+                  <div className="rounded-xl border border-green-200 bg-green-50/60 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-green-950">
+                          🚩 ছবিসহ স্থায়ী শেয়ার লিংক
+                        </h3>
+                        <p className="text-[11px] text-slate-600">
+                          বন্ধুরা লিংক খুললেই সরাসরি আপনার ছবিওয়ালা পোস্টার দেখবে
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={copyShareLink}
-                        className="shrink-0 cursor-pointer rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white"
+                        disabled={isUploading}
+                        onClick={uploadToImgbbAndCreateLink}
+                        className="cursor-pointer rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow transition hover:bg-slate-800 active:scale-95 disabled:opacity-50"
                       >
-                        {linkCopied ? "কপি ✓" : "কপি"}
+                        {imgbbResult
+                          ? "🔄 নতুন লিংক তৈরি"
+                          : "🔗 ছবিসহ লিংক তৈরি করুন"}
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
-                      <a
-                        href={`https://wa.me/?text=${encodeURIComponent(
-                          `আমার বিজয়, আমার পরিচয় 🇧🇩 আমার ডিজাইনটি দেখুন: ${generatedLink}`
-                        )}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
-                      >
-                        WhatsApp-এ পাঠান
-                      </a>
-                      <a
-                        href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-                          generatedLink
-                        )}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white"
-                      >
-                        Facebook-এ শেয়ার
-                      </a>
-                    </div>
-                  </div>
-                )}
-              </div>
+                    {uploadError && (
+                      <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs font-semibold text-red-700">
+                        ⚠️ {uploadError}
+                      </p>
+                    )}
 
-              <button
-                type="button"
-                onClick={() => goToStep(3)}
-                className="w-full cursor-pointer rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
-              >
-                ◀ ক্যাপশন বা ডিজাইন বদলাতে পেছনে যান
-              </button>
-            </section>
+                    {imgbbResult && (
+                      <div className="mt-3 space-y-2.5 border-t border-green-200 pt-3">
+                        {/* অ্যাপ লিংক */}
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-green-900">
+                            ১. অ্যাপের শেয়ার লিংক (বন্ধুরা নিজের ছবি দিয়েও বানাতে পারবে):
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              readOnly
+                              value={imgbbResult.appShareUrl}
+                              className="w-full rounded-lg border bg-white px-2.5 py-2 text-xs text-slate-700"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyText(imgbbResult.appShareUrl, "app")
+                              }
+                              className="shrink-0 cursor-pointer rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white"
+                            >
+                              {copiedType === "app" ? "কপি ✓" : "কপি"}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* ImgBB ভিউয়ার লিংক */}
+                        <div>
+                          <label className="mb-1 block text-[11px] font-bold text-green-900">
+                            ২. সরাসরি ছবির লিংক (WhatsApp/FB প্রিভিউসহ):
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              readOnly
+                              value={imgbbResult.viewerUrl}
+                              className="w-full rounded-lg border bg-white px-2.5 py-2 text-xs text-slate-700"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyText(imgbbResult.viewerUrl, "viewer")
+                              }
+                              className="shrink-0 cursor-pointer rounded-lg bg-slate-700 px-3 py-2 text-xs font-bold text-white"
+                            >
+                              {copiedType === "viewer" ? "কপি ✓" : "কপি"}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* সরাসরি WhatsApp ও Facebook বাটন */}
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <a
+                            href={`https://wa.me/?text=${encodeURIComponent(
+                              `আমার বিজয়, আমার পরিচয় 🇧🇩 আমার তৈরি বিজয় দিবসের পোস্টার দেখুন: ${imgbbResult.appShareUrl}`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm"
+                          >
+                            WhatsApp-এ পাঠান
+                          </a>
+                          <a
+                            href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+                              imgbbResult.viewerUrl
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm"
+                          >
+                            Facebook-এ শেয়ার
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => goToStep(3)}
+                    className="w-full cursor-pointer rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
+                  >
+                    ◀ ক্যাপশন বা ডিজাইন বদলাতে পেছনে যান
+                  </button>
+                </section>
+              </>
+            )}
           </>
         )}
 
