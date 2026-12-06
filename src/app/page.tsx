@@ -20,7 +20,6 @@ const sampleConfigs = [
     designName: "🇧🇩 বিজয়ের আবেগ",
     name: "তানভীর আহমেদ",
     district: "ঢাকা",
-    caption: "১৬ ডিসেম্বর মানে লাল-সবুজের গর্বে বুক ভরে নিশ্বাস নেওয়ার দিন।",
     shirtColor: "#0a5c38",
   },
   {
@@ -29,7 +28,6 @@ const sampleConfigs = [
     designName: "🏛️ স্মৃতিসৌধ",
     name: "নুসরাত জাহান",
     district: "চট্টগ্রাম",
-    caption: "বিজয়ের এই দিনে বিনম্র শ্রদ্ধা সকল বীর শহীদদের প্রতি।",
     shirtColor: "#9e1c28",
   },
   {
@@ -38,7 +36,6 @@ const sampleConfigs = [
     designName: "🗺️ বিজয়ের মানচিত্র",
     name: "রাফি উল ইসলাম",
     district: "সিলেট",
-    caption: "লাখো প্রাণের বিনিময়ে অর্জিত আমাদের এই স্বাধীন বাংলাদেশ।",
     shirtColor: "#144973",
   },
   {
@@ -47,7 +44,6 @@ const sampleConfigs = [
     designName: "✨ লাল-সবুজ গর্ব",
     name: "সুমাইয়া আক্তার",
     district: "খুলনা",
-    caption: "লাল-সবুজের পতাকা উড়ছে, আর আমার বুকের ভেতরেও।",
     shirtColor: "#b82535",
   },
   {
@@ -56,7 +52,6 @@ const sampleConfigs = [
     designName: "🖼️ প্রিমিয়াম পোর্ট্রেট",
     name: "মাহমুদুল হাসান",
     district: "রাজশাহী",
-    caption: "বাঙালির অস্তিত্ব, মর্যাদা ও চিরন্তন অহংকারের নাম ১৬ ডিসেম্বর।",
     shirtColor: "#0d452f",
   },
   {
@@ -65,7 +60,6 @@ const sampleConfigs = [
     designName: "📜 ঐতিহাসিক ঐতিহ্য",
     name: "আরিফুল ইসলাম",
     district: "বরিশাল",
-    caption: "এক সাগর রক্তের বিনিময়ে অর্জিত বাংলার স্বাধীনতা চিরঅম্লান।",
     shirtColor: "#6e4726",
   },
 ];
@@ -75,9 +69,10 @@ function createSamplePosterDataUrl(cfg: (typeof sampleConfigs)[number]): string 
   const canvas = document.createElement("canvas");
   canvas.width = 360;
   canvas.height = 450;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return "";
+  const context = canvas.getContext("2d");
+  if (!context) return "";
 
+  const ctx: CanvasRenderingContext2D = context;
   ctx.scale(360 / 1080, 450 / 1350);
 
   const W = 1080;
@@ -141,7 +136,6 @@ function createSamplePosterDataUrl(cfg: (typeof sampleConfigs)[number]): string 
     ctx.fillStyle = bg;
     ctx.fillRect(x, y, w, h);
 
-    // সুন্দর ভেক্টর পোর্ট্রেট অবয়ব
     ctx.fillStyle = cfg.shirtColor;
     ctx.beginPath();
     ctx.arc(x + w / 2, y + h * 0.96, w * 0.42, Math.PI, 0);
@@ -164,7 +158,6 @@ function createSamplePosterDataUrl(cfg: (typeof sampleConfigs)[number]): string 
     ctx.restore();
   }
 
-  // প্রতিটি টেমপ্লেটের স্বতন্ত্র মিনি প্রিভিউ
   if (cfg.design === "heritage") {
     const bg = ctx.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, "#f7ebd0");
@@ -227,7 +220,6 @@ function createSamplePosterDataUrl(cfg: (typeof sampleConfigs)[number]): string 
     ctx.arc(540, 510, 145, 0, Math.PI * 2);
     ctx.fill();
 
-    // স্মৃতিসৌধের স্তম্ভ
     [320, 240, 165, 95, 45].forEach((hw, i) => {
       ctx.fillStyle = i % 2 === 0 ? "#efe3c6" : "#cbb78c";
       ctx.beginPath();
@@ -309,7 +301,6 @@ function createSamplePosterDataUrl(cfg: (typeof sampleConfigs)[number]): string 
     text(cfg.name, 540, 1020, 68, "#ffffff");
     text(cfg.district, 540, 1095, 42, "#ffe4a0");
   } else {
-    // hero
     const bg = ctx.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, "#003927");
     bg.addColorStop(0.55, "#087542");
@@ -337,7 +328,13 @@ function createSamplePosterDataUrl(cfg: (typeof sampleConfigs)[number]): string 
     text(cfg.district, 540, 1148, 44, "#ffe6a0");
   }
 
-  text("আমার বিজয়, আমার পরিচয়", 540, 1255, 34, cfg.design === "heritage" ? "#0e4d30" : "#ffffff");
+  text(
+    "আমার বিজয়, আমার পরিচয়",
+    540,
+    1255,
+    34,
+    cfg.design === "heritage" ? "#0e4d30" : "#ffffff"
+  );
   return canvas.toDataURL("image/jpeg", 0.86);
 }
 
@@ -349,7 +346,6 @@ export default function HomePage() {
     let active = true;
 
     const buildShowcase = () => {
-      // ১. ইউজারের নিজের ব্রাউজারে সেভ হওয়া পোস্টার (যদি থাকে)
       let userPosters: ShowcaseItem[] = [];
       try {
         const raw = localStorage.getItem("amar_bijoy_gallery");
@@ -365,7 +361,6 @@ export default function HomePage() {
         // localStorage পাওয়া না গেলে ইগনোর করবে
       }
 
-      // ২. ৬টি আসল ডিজাইনের লাইভ স্যাম্পল পোস্টার
       const samples: ShowcaseItem[] = sampleConfigs.map((cfg) => ({
         id: cfg.id,
         design: cfg.design,
@@ -380,7 +375,6 @@ export default function HomePage() {
       }
     };
 
-    // বাংলা ফন্ট লোড হওয়ার পর স্যাম্পল পোস্টার তৈরি করা
     const linkId = "victory-poster-google-fonts";
     if (!document.getElementById(linkId)) {
       const link = document.createElement("link");
@@ -403,19 +397,18 @@ export default function HomePage() {
       document.head.appendChild(link);
     }
 
-    buildShowcase();
+    const timer = setTimeout(buildShowcase, 0);
 
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, []);
 
-  // ডান থেকে বামে নিরবচ্ছিন্ন স্লাইডের জন্য ২ বার তালিকা নেওয়া হয়েছে
   const marqueeList = posters.length > 0 ? [...posters, ...posters] : [];
 
   return (
     <div className="min-h-screen bg-[#021a11] text-white">
-      {/* ডান থেকে বামে চলমান Marquee Animation */}
       <style>{`
         @keyframes marqueeRTL {
           0% {
@@ -430,7 +423,6 @@ export default function HomePage() {
         }
       `}</style>
 
-      {/* নেভিগেশন বার */}
       <header className="sticky top-0 z-30 border-b border-emerald-800/60 bg-[#021a11]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -454,9 +446,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      {/* হিরো সেকশন */}
       <section className="relative overflow-hidden px-4 pb-10 pt-10 text-center sm:pt-14">
-        {/* পেছনের লাল-সবুজ আভা */}
         <div className="pointer-events-none absolute left-1/2 top-12 h-72 w-72 -translate-x-1/2 rounded-full bg-red-600/20 blur-3xl" />
         <div className="pointer-events-none absolute -left-20 top-24 h-72 w-72 rounded-full bg-emerald-500/15 blur-3xl" />
 
@@ -496,9 +486,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ================================================================= */}
-      {/* ডান থেকে বামে চলমান পোস্টার শোকেস (Marquee Section) */}
-      {/* ================================================================= */}
       <section id="showcase" className="relative py-8">
         <div className="mx-auto mb-5 flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4">
           <div>
@@ -519,13 +506,11 @@ export default function HomePage() {
           </button>
         </div>
 
-        {/* ডান থেকে বামে চলমান স্লাইডার কন্টেইনার */}
         <div
           className="relative w-full overflow-hidden py-3"
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
         >
-          {/* দুই পাশের হালকা ফেইড ইফেক্ট */}
           <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r from-[#021a11] to-transparent sm:w-24" />
           <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-[#021a11] to-transparent sm:w-24" />
 
@@ -592,7 +577,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* কীভাবে কাজ করে (৩ সহজ ধাপ) */}
       <section className="mx-auto max-w-5xl px-4 py-10">
         <h2 className="text-center text-xl font-bold text-white sm:text-2xl">
           মাত্র ৩টি সহজ ধাপে আপনার পোস্টার
@@ -637,7 +621,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ফুটার */}
       <footer className="border-t border-emerald-900/80 px-4 py-6 text-center text-xs text-emerald-200/70">
         <p>আমার বিজয়, আমার পরিচয় • মহান বিজয় দিবস 🇧🇩</p>
       </footer>
