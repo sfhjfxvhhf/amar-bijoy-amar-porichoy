@@ -104,6 +104,1225 @@ const steps = [
   { id: 4, label: "৪. সাজান ও শেয়ার" },
 ];
 
+type RenderParams = {
+  ctx: CanvasRenderingContext2D;
+  design: string;
+  name: string;
+  district: string;
+  caption: string;
+  loadedImg: HTMLImageElement | null;
+  zoom: number;
+  posX: number;
+  posY: number;
+};
+
+function renderPoster({
+  ctx,
+  design,
+  name,
+  district,
+  caption,
+  loadedImg,
+  zoom,
+  posX,
+  posY,
+}: RenderParams) {
+  const W = 1080;
+  const H = 1350;
+  const displayFont = '"Hind Siliguri", system-ui, sans-serif';
+  const serifFont = '"Noto Serif Bengali", "Hind Siliguri", serif';
+
+  function roundedRectPath(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number
+  ) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.arcTo(x + w, y, x + w, y + radius, radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
+    ctx.lineTo(x + radius, y + h);
+    ctx.arcTo(x, y + h, x, y + h - radius, radius);
+    ctx.lineTo(x, y + radius);
+    ctx.arcTo(x, y, x + radius, y, radius);
+    ctx.closePath();
+  }
+
+  function drawText(
+    value: string,
+    x: number,
+    y: number,
+    size: number,
+    color: string | CanvasGradient,
+    options?: {
+      weight?: string;
+      family?: string;
+      shadow?: boolean;
+      maxWidth?: number;
+      align?: CanvasTextAlign;
+    }
+  ) {
+    const weight = options?.weight ?? "700";
+    const family = options?.family ?? displayFont;
+    ctx.save();
+    ctx.font = `${weight} ${size}px ${family}`;
+    ctx.textAlign = options?.align ?? "center";
+    ctx.textBaseline = "middle";
+    if (options?.shadow) {
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 5;
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(value, x, y, options?.maxWidth ?? 940);
+    ctx.restore();
+  }
+
+  function drawWrappedText(
+    value: string,
+    x: number,
+    centerY: number,
+    size: number,
+    color: string | CanvasGradient,
+    maxWidth: number,
+    lineHeight: number,
+    options?: {
+      weight?: string;
+      family?: string;
+      shadow?: boolean;
+      maxLines?: number;
+    }
+  ) {
+    const weight = options?.weight ?? "600";
+    const family = options?.family ?? displayFont;
+    const maxLines = options?.maxLines ?? 2;
+
+    ctx.save();
+    ctx.font = `${weight} ${size}px ${family}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    const words = value.trim().split(/\s+/);
+    const lines: string[] = [];
+    let current = "";
+
+    for (const word of words) {
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width <= maxWidth || !current) {
+        current = test;
+      } else {
+        lines.push(current);
+        current = word;
+      }
+    }
+    if (current) lines.push(current);
+
+    const finalLines = lines.slice(0, maxLines);
+    if (lines.length > maxLines) {
+      finalLines[maxLines - 1] = `${finalLines[maxLines - 1]}...`;
+    }
+
+    const totalHeight = (finalLines.length - 1) * lineHeight;
+    const startY = centerY - totalHeight / 2;
+
+    if (options?.shadow) {
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetY = 4;
+    }
+    ctx.fillStyle = color;
+
+    finalLines.forEach((line, idx) => {
+      ctx.fillText(line, x, startY + idx * lineHeight, maxWidth);
+    });
+    ctx.restore();
+  }
+
+  function createGoldGradient(x1: number, y1: number, x2: number, y2: number) {
+    const g = ctx.createLinearGradient(x1, y1, x2, y2);
+    g.addColorStop(0, "#b88933");
+    g.addColorStop(0.28, "#f9e396");
+    g.addColorStop(0.5, "#d4a243");
+    g.addColorStop(0.75, "#fff2bd");
+    g.addColorStop(1, "#a87923");
+    return g;
+  }
+
+  function drawSunRays(cx: number, cy: number, maxR: number, color: string) {
+    ctx.save();
+    ctx.fillStyle = color;
+    const count = 18;
+    for (let i = 0; i < count; i++) {
+      const a1 = (i * Math.PI * 2) / count;
+      const a2 = a1 + Math.PI / count / 2.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a1) * maxR, cy + Math.sin(a1) * maxR);
+      ctx.lineTo(cx + Math.cos(a2) * maxR, cy + Math.sin(a2) * maxR);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBokehStars(count = 36, color = "rgba(255,255,255,0.35)") {
+    ctx.save();
+    for (let i = 0; i < count; i++) {
+      const x = (i * 197 + 67) % W;
+      const y = (i * 113 + 41) % H;
+      const r = i % 4 === 0 ? 3.5 : 2;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawWavingFlag(x: number, y: number, scale = 1, withPole = true) {
+    const fw = 156 * scale;
+    const fh = 94 * scale;
+
+    ctx.save();
+    if (withPole) {
+      const poleGrad = ctx.createLinearGradient(x - 6, y, x + 6, y);
+      poleGrad.addColorStop(0, "#b88933");
+      poleGrad.addColorStop(0.5, "#fff0b3");
+      poleGrad.addColorStop(1, "#9c6d20");
+      ctx.strokeStyle = poleGrad;
+      ctx.lineWidth = 6 * scale;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x, y - 6 * scale);
+      ctx.lineTo(x, y + 175 * scale);
+      ctx.stroke();
+
+      ctx.fillStyle = "#f9e396";
+      ctx.beginPath();
+      ctx.arc(x, y - 10 * scale, 7 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.bezierCurveTo(
+      x + fw * 0.35,
+      y - 12 * scale,
+      x + fw * 0.65,
+      y + 12 * scale,
+      x + fw,
+      y - 4 * scale
+    );
+    ctx.lineTo(x + fw, y + fh - 4 * scale);
+    ctx.bezierCurveTo(
+      x + fw * 0.65,
+      y + fh + 12 * scale,
+      x + fw * 0.35,
+      y + fh - 12 * scale,
+      x,
+      y + fh
+    );
+    ctx.closePath();
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.35)";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = "#006a4e";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.clip();
+
+    ctx.fillStyle = "#f42a41";
+    ctx.beginPath();
+    ctx.arc(x + fw * 0.45, y + fh * 0.5, fh * 0.31, 0, Math.PI * 2);
+    ctx.fill();
+
+    const fold = ctx.createLinearGradient(x, y, x + fw, y);
+    fold.addColorStop(0, "rgba(255,255,255,0.14)");
+    fold.addColorStop(0.28, "rgba(0,0,0,0.16)");
+    fold.addColorStop(0.55, "rgba(255,255,255,0.18)");
+    fold.addColorStop(0.82, "rgba(0,0,0,0.18)");
+    fold.addColorStop(1, "rgba(255,255,255,0.1)");
+    ctx.fillStyle = fold;
+    ctx.fillRect(x - 10, y - 20, fw + 20, fh + 40);
+    ctx.restore();
+  }
+
+  function drawUserPhoto(box: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    circle?: boolean;
+    radius?: number;
+    borderColor?: string | CanvasGradient;
+    borderWidth?: number;
+    outerRingColor?: string;
+  }) {
+    const {
+      x,
+      y,
+      w,
+      h,
+      circle = false,
+      radius = 28,
+      borderColor = "#ffffff",
+      borderWidth = 12,
+      outerRingColor,
+    } = box;
+
+    const pathShape = () => {
+      if (circle) {
+        ctx.beginPath();
+        ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) / 2, 0, Math.PI * 2);
+      } else {
+        roundedRectPath(x, y, w, h, radius);
+      }
+    };
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.48)";
+    ctx.shadowBlur = 32;
+    ctx.shadowOffsetY = 14;
+    pathShape();
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    pathShape();
+    ctx.clip();
+
+    if (loadedImg) {
+      const scale =
+        Math.max(w / loadedImg.width, h / loadedImg.height) * zoom;
+      const dw = loadedImg.width * scale;
+      const dh = loadedImg.height * scale;
+      const dx = x + (w - dw) / 2 + (posX / 100) * w;
+      const dy = y + (h - dh) / 2 + (posY / 100) * h;
+      ctx.drawImage(loadedImg, dx, dy, dw, dh);
+    } else {
+      const phGrad = ctx.createLinearGradient(x, y, x, y + h);
+      phGrad.addColorStop(0, "#e6efe9");
+      phGrad.addColorStop(1, "#c8dbd0");
+      ctx.fillStyle = phGrad;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.fillStyle = "rgba(21, 85, 54, 0.22)";
+      ctx.beginPath();
+      ctx.arc(x + w / 2, y + h * 0.38, w * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + w / 2, y + h * 0.78, w * 0.28, Math.PI, 0);
+      ctx.fill();
+
+      drawText("আপনার ছবি", x + w / 2, y + h * 0.56, 38, "#155536");
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = borderWidth;
+    pathShape();
+    ctx.stroke();
+
+    if (outerRingColor) {
+      ctx.strokeStyle = outerRingColor;
+      ctx.lineWidth = 3;
+      if (circle) {
+        ctx.beginPath();
+        ctx.arc(
+          x + w / 2,
+          y + h / 2,
+          Math.min(w, h) / 2 + borderWidth / 2 + 4,
+          0,
+          Math.PI * 2
+        );
+      } else {
+        roundedRectPath(
+          x - borderWidth / 2 - 3,
+          y - borderWidth / 2 - 3,
+          w + borderWidth + 6,
+          h + borderWidth + 6,
+          radius + 5
+        );
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawBrush(y: number, color: string, height: number) {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(260, y - height, 520, y + height, 1080, y - 18);
+    ctx.lineTo(1080, y + height);
+    ctx.bezierCurveTo(720, y + height * 2, 340, y + height, 0, y + height);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawSmritiSoudho(cx: number, baseY: number) {
+    const layers = [
+      { hw: 340, topY: baseY - 105 },
+      { hw: 282, topY: baseY - 145 },
+      { hw: 226, topY: baseY - 190 },
+      { hw: 175, topY: baseY - 238 },
+      { hw: 128, topY: baseY - 285 },
+      { hw: 86, topY: baseY - 332 },
+      { hw: 46, topY: baseY - 382 },
+    ];
+
+    ctx.save();
+    layers.forEach((layer, idx) => {
+      const leftShade = idx % 2 === 0 ? "#f2e6ca" : "#e5d4ae";
+      const rightShade = idx % 2 === 0 ? "#c7b287" : "#b39c70";
+
+      ctx.fillStyle = leftShade;
+      ctx.beginPath();
+      ctx.moveTo(cx - layer.hw, baseY);
+      ctx.lineTo(cx, layer.topY);
+      ctx.lineTo(cx, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = rightShade;
+      ctx.beginPath();
+      ctx.moveTo(cx, baseY);
+      ctx.lineTo(cx, layer.topY);
+      ctx.lineTo(cx + layer.hw, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(4, 34, 23, 0.55)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - layer.hw, baseY);
+      ctx.lineTo(cx, layer.topY);
+      ctx.lineTo(cx + layer.hw, baseY);
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = "#dfd0ad";
+    ctx.fillRect(cx - 400, baseY, 800, 12);
+    ctx.fillStyle = "#b8a378";
+    ctx.fillRect(cx - 435, baseY + 12, 870, 10);
+
+    const waterGrad = ctx.createLinearGradient(0, baseY + 24, 0, baseY + 62);
+    waterGrad.addColorStop(0, "rgba(217, 32, 48, 0.28)");
+    waterGrad.addColorStop(1, "rgba(2, 26, 18, 0)");
+    ctx.fillStyle = waterGrad;
+    ctx.fillRect(cx - 430, baseY + 24, 860, 38);
+
+    for (let r = 0; r < 5; r++) {
+      const rw = 640 - r * 95;
+      const ry = baseY + 28 + r * 7;
+      ctx.strokeStyle = `rgba(245, 230, 196, ${0.35 - r * 0.06})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - rw / 2, ry);
+      ctx.lineTo(cx + rw / 2, ry);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawBangladeshMap(x: number, y: number, w: number, h: number) {
+    ctx.save();
+    ctx.beginPath();
+    BD_MAP_POINTS.forEach(([nx, ny], idx) => {
+      const px = x + nx * w;
+      const py = y + ny * h;
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 12;
+    const mapFill = ctx.createLinearGradient(x, y, x + w, y + h);
+    mapFill.addColorStop(0, "rgba(9, 130, 79, 0.94)");
+    mapFill.addColorStop(1, "rgba(2, 69, 41, 0.94)");
+    ctx.fillStyle = mapFill;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.clip();
+    const innerSun = ctx.createRadialGradient(
+      x + w * 0.52,
+      y + h * 0.48,
+      10,
+      x + w * 0.52,
+      y + h * 0.48,
+      w * 0.42
+    );
+    innerSun.addColorStop(0, "rgba(232, 34, 48, 0.72)");
+    innerSun.addColorStop(0.55, "rgba(232, 34, 48, 0.25)");
+    innerSun.addColorStop(1, "rgba(232, 34, 48, 0)");
+    ctx.fillStyle = innerSun;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+
+    ctx.strokeStyle = createGoldGradient(x, y, x + w, y + h);
+    ctx.lineWidth = 5;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    const dhakaX = x + w * 0.56;
+    const dhakaY = y + h * 0.48;
+    ctx.fillStyle = "#ffe6a0";
+    ctx.beginPath();
+    ctx.arc(dhakaX, dhakaY, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 230, 160, 0.45)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(dhakaX, dhakaY, 16, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  const customCaption = caption.trim();
+  ctx.clearRect(0, 0, W, H);
+
+  if (design === "hero") {
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#003927");
+    bg.addColorStop(0.52, "#087542");
+    bg.addColorStop(1, "#02261b");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const glow = ctx.createRadialGradient(540, 220, 20, 540, 220, 420);
+    glow.addColorStop(0, "rgba(229, 42, 50, 0.22)");
+    glow.addColorStop(1, "rgba(229, 42, 50, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, 650);
+
+    drawSunRays(540, 240, 750, "rgba(255,255,255,0.03)");
+    drawBokehStars(32, "rgba(255, 240, 195, 0.35)");
+    drawWavingFlag(845, 58, 0.95, true);
+
+    drawText("১৬ ডিসেম্বর", 540, 112, 62, "#ffffff", { shadow: true });
+    drawText("মহান", 540, 204, 84, "#ffe6a0", { shadow: true });
+    drawText("বিজয় দিবস", 540, 304, 108, "#ffffff", { shadow: true });
+
+    ctx.save();
+    ctx.strokeStyle = "#e52a32";
+    ctx.lineWidth = 11;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(250, 378);
+    ctx.lineTo(830, 378);
+    ctx.stroke();
+    ctx.restore();
+
+    drawBrush(892, "#e21b2d", 36);
+    drawBrush(952, "#087b45", 42);
+
+    drawUserPhoto({
+      x: 92,
+      y: 422,
+      w: 455,
+      h: 455,
+      circle: true,
+      borderColor: "#ffffff",
+      borderWidth: 13,
+      outerRingColor: "rgba(255, 230, 160, 0.65)",
+    });
+
+    ctx.save();
+    roundedRectPath(575, 468, 425, 345, 28);
+    ctx.fillStyle = "rgba(2, 24, 16, 0.42)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 230, 160, 0.35)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.restore();
+
+    if (customCaption) {
+      drawText("শ্রদ্ধা ও ভালোবাসা", 787, 534, 34, "#ffe6a0", { shadow: true });
+      drawWrappedText(customCaption, 787, 636, 29, "#ffffff", 365, 42, {
+        maxLines: 3,
+        shadow: true,
+      });
+    } else {
+      drawText("শ্রদ্ধা", 787, 565, 72, "#ffe6a0", { shadow: true });
+      drawText("ভালোবাসা", 787, 662, 66, "#ffffff", { shadow: true });
+    }
+
+    ctx.save();
+    ctx.fillStyle = "#e52a32";
+    roundedRectPath(712, 745, 70, 8, 4);
+    ctx.fill();
+    ctx.fillStyle = "#19a861";
+    roundedRectPath(792, 745, 70, 8, 4);
+    ctx.fill();
+    ctx.restore();
+
+    drawText(name || "আপনার নাম", 540, 1072, 72, "#ffffff", { shadow: true });
+    drawText(district || "আপনার জেলা", 540, 1148, 46, "#ffe6a0", {
+      weight: "600",
+    });
+
+    drawText("আমার বিজয়, আমার পরিচয়", 540, 1244, 34, "#ffffff");
+    drawText("বাংলাদেশ • ১৬ ডিসেম্বর", 540, 1298, 26, "rgba(255,255,255,0.85)", {
+      weight: "500",
+    });
+  } else if (design === "memorial") {
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, "#021810");
+    bg.addColorStop(0.45, "#073d28");
+    bg.addColorStop(1, "#021a11");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const sunGlow = ctx.createRadialGradient(540, 520, 30, 540, 520, 380);
+    sunGlow.addColorStop(0, "rgba(235, 38, 52, 0.55)");
+    sunGlow.addColorStop(0.5, "rgba(215, 30, 42, 0.16)");
+    sunGlow.addColorStop(1, "rgba(2, 24, 16, 0)");
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 140, W, 720);
+
+    drawSunRays(540, 520, 680, "rgba(255, 224, 165, 0.04)");
+    drawBokehStars(34, "rgba(255, 232, 175, 0.32)");
+
+    ctx.save();
+    const sunDisc = ctx.createRadialGradient(540, 490, 20, 540, 520, 155);
+    sunDisc.addColorStop(0, "#ff4d58");
+    sunDisc.addColorStop(1, "#c91826");
+    ctx.fillStyle = sunDisc;
+    ctx.beginPath();
+    ctx.arc(540, 520, 145, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    roundedRectPath(355, 50, 370, 48, 24);
+    ctx.fillStyle = "#c91826";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 228, 160, 0.7)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    drawText("১৬ ডিসেম্বর • ১৯৭১", 540, 74, 27, "#ffffff", { weight: "600" });
+    drawText("মহান বিজয় দিবস", 540, 152, 84, "#ffffff", { shadow: true });
+    drawText("বীর শহীদদের প্রতি বিনম্র শ্রদ্ধা", 540, 214, 32, "#ffe4a0", {
+      weight: "600",
+    });
+
+    drawSmritiSoudho(540, 608);
+
+    drawUserPhoto({
+      x: 90,
+      y: 682,
+      w: 375,
+      h: 365,
+      circle: false,
+      radius: 30,
+      borderColor: "#ffffff",
+      borderWidth: 10,
+      outerRingColor: "rgba(229, 198, 130, 0.75)",
+    });
+
+    ctx.save();
+    roundedRectPath(498, 692, 492, 345, 28);
+    ctx.fillStyle = "rgba(3, 22, 15, 0.62)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(229, 198, 130, 0.48)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.restore();
+
+    drawWavingFlag(668, 720, 0.88, false);
+
+    if (customCaption) {
+      drawText("শ্রদ্ধায় অবনত", 744, 845, 40, "#ffe4a0", { shadow: true });
+      drawWrappedText(customCaption, 744, 916, 26, "#ffffff", 430, 35, {
+        maxLines: 2,
+      });
+    } else {
+      drawText("শ্রদ্ধায় অবনত", 744, 864, 54, "#ffe4a0", { shadow: true });
+      drawText("চেতনায় অম্লান বাংলাদেশ", 744, 926, 32, "#ffffff", {
+        weight: "600",
+      });
+    }
+
+    ctx.save();
+    ctx.fillStyle = "#d92030";
+    roundedRectPath(664, 982, 74, 7, 3.5);
+    ctx.fill();
+    ctx.fillStyle = "#16a05d";
+    roundedRectPath(750, 982, 74, 7, 3.5);
+    ctx.fill();
+    ctx.restore();
+
+    drawText(name || "আপনার নাম", 540, 1122, 68, "#ffffff", { shadow: true });
+    drawText(district || "আপনার জেলা", 540, 1192, 40, "#ffe4a0", {
+      weight: "600",
+    });
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(229, 198, 130, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(310, 1242);
+    ctx.lineTo(770, 1242);
+    ctx.stroke();
+    ctx.restore();
+
+    drawText(
+      "আমার বিজয়, আমার পরিচয় • বাংলাদেশ",
+      540,
+      1288,
+      29,
+      "rgba(255,255,255,0.88)",
+      { weight: "600" }
+    );
+  } else if (design === "map") {
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#021c13");
+    bg.addColorStop(0.5, "#084b30");
+    bg.addColorStop(1, "#021810");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.lineWidth = 1.5;
+    for (let gx = 90; gx < W; gx += 90) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, H);
+      ctx.stroke();
+    }
+    for (let gy = 90; gy < H; gy += 90) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(W, gy);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    drawSunRays(770, 500, 760, "rgba(255, 224, 160, 0.035)");
+    drawBokehStars(34, "rgba(255, 232, 175, 0.35)");
+
+    const sunGlow = ctx.createRadialGradient(780, 495, 20, 780, 495, 260);
+    sunGlow.addColorStop(0, "rgba(229, 34, 48, 0.7)");
+    sunGlow.addColorStop(0.55, "rgba(215, 28, 42, 0.25)");
+    sunGlow.addColorStop(1, "rgba(2, 24, 16, 0)");
+    ctx.fillStyle = sunGlow;
+    ctx.beginPath();
+    ctx.arc(780, 495, 260, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.fillStyle = "rgba(217, 32, 48, 0.88)";
+    ctx.beginPath();
+    ctx.arc(780, 495, 148, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    roundedRectPath(320, 48, 440, 48, 24);
+    ctx.fillStyle = "#c91826";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 228, 160, 0.75)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    drawText("১৬ ডিসেম্বর • স্বাধীন বাংলাদেশ", 540, 72, 27, "#ffffff", {
+      weight: "600",
+    });
+    drawText("বিজয়ের মানচিত্র", 540, 152, 86, "#ffffff", { shadow: true });
+
+    ctx.save();
+    ctx.fillStyle = "#e52a32";
+    roundedRectPath(430, 208, 100, 7, 3.5);
+    ctx.fill();
+    ctx.fillStyle = "#ffe4a0";
+    roundedRectPath(544, 208, 100, 7, 3.5);
+    ctx.fill();
+    ctx.restore();
+
+    drawUserPhoto({
+      x: 84,
+      y: 282,
+      w: 432,
+      h: 500,
+      circle: false,
+      radius: 34,
+      borderColor: "#ffffff",
+      borderWidth: 11,
+      outerRingColor: "rgba(245, 212, 130, 0.8)",
+    });
+
+    drawBangladeshMap(548, 248, 448, 565);
+
+    ctx.save();
+    roundedRectPath(84, 845, 912, 322, 28);
+    ctx.fillStyle = "rgba(2, 20, 13, 0.64)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(245, 212, 130, 0.52)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    roundedRectPath(84, 845, 912, 322, 28);
+    ctx.clip();
+    ctx.fillStyle = "#d92030";
+    ctx.fillRect(84, 845, 16, 322);
+    ctx.restore();
+
+    const mapCaption =
+      customCaption ||
+      "লাল-সবুজের পতাকা আর মানচিত্রে আমাদের চিরন্তন অস্তিত্ব।";
+    drawWrappedText(mapCaption, 548, 916, 30, "#ffe4a0", 810, 42, {
+      maxLines: 2,
+    });
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(245, 212, 130, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(220, 982);
+    ctx.lineTo(860, 982);
+    ctx.stroke();
+    ctx.restore();
+
+    drawText(name || "আপনার নাম", 540, 1046, 66, "#ffffff", { shadow: true });
+    drawText(district || "আপনার জেলা", 540, 1116, 38, "#f5d482", {
+      weight: "600",
+    });
+
+    drawText("আমার বিজয়, আমার পরিচয়", 540, 1232, 34, "#ffffff");
+    drawText("বাংলাদেশ • ১৬ ডিসেম্বর", 540, 1288, 26, "rgba(255,255,255,0.82)", {
+      weight: "500",
+    });
+  } else if (design === "spotlight") {
+    const bg = ctx.createRadialGradient(540, 540, 80, 540, 675, 860);
+    bg.addColorStop(0, "#0a4c32");
+    bg.addColorStop(0.58, "#042317");
+    bg.addColorStop(1, "#02120c");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.fillStyle = "#c91826";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(440, 0);
+    ctx.lineTo(0, 360);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#0b824a";
+    ctx.beginPath();
+    ctx.moveTo(440, 0);
+    ctx.lineTo(505, 0);
+    ctx.lineTo(0, 415);
+    ctx.lineTo(0, 360);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#08663a";
+    ctx.beginPath();
+    ctx.moveTo(1080, 960);
+    ctx.lineTo(1080, 1350);
+    ctx.lineTo(620, 1350);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#c91826";
+    ctx.beginPath();
+    ctx.moveTo(1080, 915);
+    ctx.lineTo(1080, 960);
+    ctx.lineTo(620, 1350);
+    ctx.lineTo(565, 1350);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    drawBokehStars(36, "rgba(255, 232, 175, 0.3)");
+    drawWavingFlag(850, 60, 0.92, true);
+
+    ctx.save();
+    roundedRectPath(345, 50, 390, 46, 23);
+    ctx.fillStyle = "rgba(201, 24, 38, 0.92)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 228, 160, 0.7)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    drawText("১৬ ডিসেম্বর • মহান বিজয় দিবস", 540, 73, 25, "#ffffff", {
+      weight: "600",
+    });
+    drawText("লাল-সবুজের", 540, 148, 56, "#ffe4a0", { shadow: true });
+    drawText("বিজয় গর্ব", 540, 234, 96, "#ffffff", { shadow: true });
+
+    ctx.save();
+    ctx.setLineDash([16, 12]);
+    ctx.strokeStyle = "rgba(255, 228, 160, 0.7)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(540, 545, 272, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = "#d92030";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(540, 545, 254, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    drawUserPhoto({
+      x: 300,
+      y: 305,
+      w: 480,
+      h: 480,
+      circle: true,
+      borderColor: "#ffffff",
+      borderWidth: 12,
+    });
+
+    ctx.save();
+    roundedRectPath(96, 834, 888, 124, 24);
+    ctx.fillStyle = "rgba(3, 22, 15, 0.72)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 228, 160, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    const spotCaption =
+      customCaption ||
+      "১৬ ডিসেম্বর মানে লাল-সবুজের গর্বে বুক ভরে নিশ্বাস নেওয়ার দিন।";
+    drawWrappedText(spotCaption, 540, 896, 30, "#ffe4a0", 810, 42, {
+      maxLines: 2,
+    });
+
+    drawText(name || "আপনার নাম", 540, 1032, 70, "#ffffff", { shadow: true });
+    drawText(district || "আপনার জেলা", 540, 1104, 42, "#ffe4a0", {
+      weight: "600",
+    });
+
+    drawText("আমার বিজয়, আমার পরিচয়", 540, 1218, 34, "#ffffff");
+    drawText("বাংলাদেশ • ১৬ ডিসেম্বর", 540, 1274, 26, "rgba(255,255,255,0.85)", {
+      weight: "500",
+    });
+  } else if (design === "portrait") {
+    const bg = ctx.createRadialGradient(540, 440, 60, 540, 675, 860);
+    bg.addColorStop(0, "#0d452f");
+    bg.addColorStop(0.55, "#052217");
+    bg.addColorStop(1, "#020f0a");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    drawSunRays(540, 560, 950, "rgba(245, 215, 145, 0.03)");
+    drawBokehStars(40, "rgba(249, 227, 150, 0.35)");
+
+    const goldGrad = createGoldGradient(60, 60, 1020, 1290);
+
+    ctx.save();
+    ctx.strokeStyle = goldGrad;
+    ctx.lineWidth = 11;
+    roundedRectPath(34, 34, 1012, 1282, 22);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(255, 242, 189, 0.45)";
+    ctx.lineWidth = 2.5;
+    roundedRectPath(54, 54, 972, 1242, 14);
+    ctx.stroke();
+    ctx.restore();
+
+    drawWavingFlag(478, 86, 0.78, false);
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(249, 227, 150, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(180, 124);
+    ctx.lineTo(445, 124);
+    ctx.moveTo(635, 124);
+    ctx.lineTo(900, 124);
+    ctx.stroke();
+    ctx.restore();
+
+    drawText("১৬ ডিসেম্বর • মহান বিজয় দিবস", 540, 198, 36, goldGrad);
+    drawText("আমার বাংলাদেশ", 540, 266, 76, "#ffffff", { shadow: true });
+
+    const halo = ctx.createRadialGradient(540, 595, 160, 540, 595, 380);
+    halo.addColorStop(0, "rgba(249, 227, 150, 0.25)");
+    halo.addColorStop(1, "rgba(249, 227, 150, 0)");
+    ctx.fillStyle = halo;
+    ctx.fillRect(140, 250, 800, 690);
+
+    drawUserPhoto({
+      x: 245,
+      y: 325,
+      w: 590,
+      h: 550,
+      circle: false,
+      radius: 42,
+      borderColor: goldGrad,
+      borderWidth: 12,
+      outerRingColor: "rgba(255, 255, 255, 0.45)",
+    });
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.45)";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 6;
+    roundedRectPath(350, 845, 380, 58, 29);
+    ctx.fillStyle = "#cc1928";
+    ctx.fill();
+    ctx.strokeStyle = goldGrad;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+
+    drawText("বিজয়ের শুভেচ্ছা", 540, 874, 30, "#ffffff");
+
+    drawText(name || "আপনার নাম", 540, 972, 72, goldGrad, { shadow: true });
+    drawText(district || "আপনার জেলা", 540, 1044, 42, "#ffffff", {
+      weight: "600",
+    });
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(249, 227, 150, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(270, 1100);
+    ctx.lineTo(518, 1100);
+    ctx.moveTo(562, 1100);
+    ctx.lineTo(810, 1100);
+    ctx.stroke();
+
+    ctx.fillStyle = "#cc1928";
+    ctx.translate(540, 1100);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-8, -8, 16, 16);
+    ctx.restore();
+
+    const portraitCaption =
+      customCaption || "স্বাধীনতার গৌরব • আমার বিজয়, আমার পরিচয়";
+    drawWrappedText(portraitCaption, 540, 1164, 31, "#f7e1a0", 850, 40, {
+      maxLines: 2,
+    });
+
+    drawText("বাংলাদেশ • ১৬ ডিসেম্বর", 540, 1236, 27, "rgba(255,255,255,0.78)", {
+      weight: "500",
+    });
+  } else if (design === "heritage") {
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#f7ebd0");
+    bg.addColorStop(0.5, "#ebd6a7");
+    bg.addColorStop(1, "#dfc286");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(120, 82, 35, 0.045)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 90; i++) {
+      const py = (i * 19) % H;
+      ctx.beginPath();
+      ctx.moveTo(0, py);
+      ctx.lineTo(W, py + ((i % 3) - 1) * 8);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    const wm = ctx.createRadialGradient(770, 440, 10, 770, 440, 230);
+    wm.addColorStop(0, "rgba(181, 29, 41, 0.14)");
+    wm.addColorStop(1, "rgba(181, 29, 41, 0)");
+    ctx.fillStyle = wm;
+    ctx.beginPath();
+    ctx.arc(770, 440, 230, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = "#0e4d30";
+    ctx.lineWidth = 13;
+    ctx.strokeRect(34, 34, 1012, 1282);
+
+    ctx.strokeStyle = "#9c6f34";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(56, 56, 968, 1238);
+
+    ctx.fillStyle = "#0e4d30";
+    const corners = [
+      [48, 48],
+      [1014, 48],
+      [48, 1284],
+      [1014, 1284],
+    ];
+    corners.forEach(([cx, cy]) => {
+      ctx.fillRect(cx - 8, cy - 8, 24, 24);
+    });
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = "#0e4d30";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(100, 92);
+    ctx.lineTo(980, 92);
+    ctx.moveTo(100, 146);
+    ctx.lineTo(980, 146);
+    ctx.stroke();
+    ctx.restore();
+
+    drawText(
+      "১৯৭১  ★  ১৬ ডিসেম্বর  ★  মহান বিজয় দিবস",
+      540,
+      120,
+      27,
+      "#9e1c28",
+      { family: serifFont }
+    );
+
+    drawText("আমাদের গৌরব,", 540, 212, 66, "#0e4d30", { family: serifFont });
+    drawText("বিজয়ের ইতিহাস", 540, 298, 90, "#a61b26", { family: serifFont });
+
+    ctx.save();
+    ctx.shadowColor = "rgba(65, 42, 15, 0.28)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    roundedRectPath(92, 372, 436, 488, 16);
+    ctx.fillStyle = "#fffaf0";
+    ctx.fill();
+    ctx.strokeStyle = "#c9ad78";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    drawUserPhoto({
+      x: 112,
+      y: 392,
+      w: 396,
+      h: 448,
+      circle: false,
+      radius: 10,
+      borderColor: "#9c6f34",
+      borderWidth: 3,
+    });
+
+    ctx.save();
+    ctx.translate(122, 400);
+    ctx.rotate(-0.18);
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.fillStyle = "#a61b26";
+    ctx.fill();
+    ctx.strokeStyle = "#fff8e7";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    drawText("১৬", 0, -10, 24, "#fff8e7", { family: serifFont });
+    drawText("ডিসেম্বর", 0, 14, 15, "#ffe5a3", { weight: "600" });
+    ctx.restore();
+
+    drawWavingFlag(690, 396, 1.08, false);
+
+    if (customCaption) {
+      drawWrappedText(customCaption, 775, 580, 29, "#0e4d30", 385, 42, {
+        family: serifFont,
+        maxLines: 3,
+      });
+      drawText("শ্রদ্ধা ও ভালোবাসায়", 775, 686, 36, "#a61b26", {
+        family: serifFont,
+      });
+    } else {
+      drawText("এক সাগর রক্তের বিনিময়ে", 775, 558, 33, "#0e4d30", {
+        family: serifFont,
+        weight: "600",
+      });
+      drawText("অর্জিত আমাদের স্বাধীনতা", 775, 608, 33, "#0e4d30", {
+        family: serifFont,
+        weight: "600",
+      });
+      drawText("শ্রদ্ধা ও ভালোবাসায়", 775, 678, 42, "#a61b26", {
+        family: serifFont,
+      });
+    }
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(166, 27, 38, 0.45)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(775, 788, 60, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(775, 788, 50, 0, Math.PI * 2);
+    ctx.stroke();
+    drawText("বাংলাদেশ", 775, 772, 20, "rgba(166, 27, 38, 0.72)", {
+      family: serifFont,
+    });
+    drawText("★ ১৯৭১ ★", 775, 800, 18, "rgba(14, 77, 48, 0.78)");
+    ctx.restore();
+
+    ctx.save();
+    ctx.shadowColor = "rgba(20, 40, 25, 0.25)";
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 8;
+    roundedRectPath(92, 912, 896, 188, 20);
+    ctx.fillStyle = "#0e4d30";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    roundedRectPath(92, 912, 896, 188, 20);
+    ctx.clip();
+    ctx.fillStyle = "#a61b26";
+    ctx.fillRect(92, 912, 24, 188);
+    ctx.fillRect(964, 912, 24, 188);
+    ctx.restore();
+
+    ctx.save();
+    roundedRectPath(122, 922, 836, 168, 12);
+    ctx.strokeStyle = "rgba(235, 200, 130, 0.65)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    drawText(name || "আপনার নাম", 540, 982, 64, "#fff7df", {
+      family: serifFont,
+      shadow: true,
+    });
+    drawText(district || "আপনার জেলা", 540, 1052, 38, "#f3cf7c", {
+      weight: "600",
+    });
+
+    drawText("আমার বিজয়, আমার পরিচয়", 540, 1172, 38, "#0e4d30", {
+      family: serifFont,
+    });
+    drawText("বাংলাদেশ • ১৬ ডিসেম্বর", 540, 1230, 27, "#8c1d26", {
+      weight: "600",
+    });
+  }
+}
+
 export default function EditorPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -123,7 +1342,6 @@ export default function EditorPage() {
   const [posX, setPosX] = useState(0);
   const [posY, setPosY] = useState(0);
 
-  // শেয়ার ও লিংক স্টেট
   const [generatedLink, setGeneratedLink] = useState("");
   const [linkCopied, setLinkCopied] = useState(false);
   const [shareStatus, setShareStatus] = useState("");
@@ -132,33 +1350,36 @@ export default function EditorPage() {
   // শেয়ার করা লিংক থেকে তথ্য লোড করা
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const d = params.get("design");
-    const n = params.get("name");
-    const dist = params.get("district");
-    const c = params.get("caption");
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const d = params.get("design");
+      const n = params.get("name");
+      const dist = params.get("district");
+      const c = params.get("caption");
 
-    let hasShared = false;
-    if (d && designs.some((item) => item.id === d)) {
-      setDesign(d);
-      hasShared = true;
-    }
-    if (n) {
-      setName(n);
-      hasShared = true;
-    }
-    if (dist) {
-      setDistrict(dist);
-      hasShared = true;
-    }
-    if (c) {
-      setCaption(c);
-      hasShared = true;
-    }
-    if (hasShared) {
-      setIsFromSharedLink(true);
-      setStep(4);
-    }
+      let hasShared = false;
+      if (d && designs.some((item) => item.id === d)) {
+        setDesign(d);
+        hasShared = true;
+      }
+      if (n) {
+        setName(n);
+        hasShared = true;
+      }
+      if (dist) {
+        setDistrict(dist);
+        hasShared = true;
+      }
+      if (c) {
+        setCaption(c);
+        hasShared = true;
+      }
+      if (hasShared) {
+        setIsFromSharedLink(true);
+        setStep(4);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   // বাংলা Google Fonts লোড করা
@@ -167,7 +1388,7 @@ export default function EditorPage() {
     let active = true;
 
     const loadFonts = () => {
-      if (!document.fonts) return;
+      if (typeof document === "undefined" || !document.fonts) return;
       Promise.all([
         document.fonts.load('700 48px "Hind Siliguri"'),
         document.fonts.load('600 48px "Hind Siliguri"'),
@@ -198,10 +1419,7 @@ export default function EditorPage() {
 
   // ছবি প্রিলোড করা
   useEffect(() => {
-    if (!photo) {
-      setLoadedImg(null);
-      return;
-    }
+    if (!photo) return;
 
     let cancelled = false;
     const img = new Image();
@@ -218,1281 +1436,38 @@ export default function EditorPage() {
     };
   }, [photo]);
 
-  // ক্যানভাস রেন্ডারিং
+  const activeImg = photo ? loadedImg : null;
+
+  // ক্যানভাস সবসময় রেন্ডার রাখা যাতে স্টেপ বদলানো মাত্রই দেখায়
   useEffect(() => {
-    if (step < 2) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-
-    const context = canvas.getContext("2d");
-    if (!context) return;
-
-    const ctx: CanvasRenderingContext2D = context;
-    const W = 1080;
-    const H = 1350;
-
-    const displayFont = '"Hind Siliguri", system-ui, sans-serif';
-    const serifFont = '"Noto Serif Bengali", "Hind Siliguri", serif';
-
-    function roundedRectPath(
-      x: number,
-      y: number,
-      w: number,
-      h: number,
-      r: number
-    ) {
-      const radius = Math.min(r, w / 2, h / 2);
-      ctx.beginPath();
-      ctx.moveTo(x + radius, y);
-      ctx.lineTo(x + w - radius, y);
-      ctx.arcTo(x + w, y, x + w, y + radius, radius);
-      ctx.lineTo(x + w, y + h - radius);
-      ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
-      ctx.lineTo(x + radius, y + h);
-      ctx.arcTo(x, y + h, x, y + h - radius, radius);
-      ctx.lineTo(x, y + radius);
-      ctx.arcTo(x, y, x + radius, y, radius);
-      ctx.closePath();
-    }
-
-    function drawText(
-      value: string,
-      x: number,
-      y: number,
-      size: number,
-      color: string | CanvasGradient,
-      options?: {
-        weight?: string;
-        family?: string;
-        shadow?: boolean;
-        maxWidth?: number;
-        align?: CanvasTextAlign;
-      }
-    ) {
-      const weight = options?.weight ?? "700";
-      const family = options?.family ?? displayFont;
-      ctx.save();
-      ctx.font = `${weight} ${size}px ${family}`;
-      ctx.textAlign = options?.align ?? "center";
-      ctx.textBaseline = "middle";
-      if (options?.shadow) {
-        ctx.shadowColor = "rgba(0,0,0,0.45)";
-        ctx.shadowBlur = 16;
-        ctx.shadowOffsetY = 5;
-      }
-      ctx.fillStyle = color;
-      ctx.fillText(value, x, y, options?.maxWidth ?? 940);
-      ctx.restore();
-    }
-
-    function drawWrappedText(
-      value: string,
-      x: number,
-      centerY: number,
-      size: number,
-      color: string | CanvasGradient,
-      maxWidth: number,
-      lineHeight: number,
-      options?: {
-        weight?: string;
-        family?: string;
-        shadow?: boolean;
-        maxLines?: number;
-      }
-    ) {
-      const weight = options?.weight ?? "600";
-      const family = options?.family ?? displayFont;
-      const maxLines = options?.maxLines ?? 2;
-
-      ctx.save();
-      ctx.font = `${weight} ${size}px ${family}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-
-      const words = value.trim().split(/\s+/);
-      const lines: string[] = [];
-      let current = "";
-
-      for (const word of words) {
-        const test = current ? `${current} ${word}` : word;
-        if (ctx.measureText(test).width <= maxWidth || !current) {
-          current = test;
-        } else {
-          lines.push(current);
-          current = word;
-        }
-      }
-      if (current) lines.push(current);
-
-      const finalLines = lines.slice(0, maxLines);
-      if (lines.length > maxLines) {
-        finalLines[maxLines - 1] = `${finalLines[maxLines - 1]}...`;
-      }
-
-      const totalHeight = (finalLines.length - 1) * lineHeight;
-      const startY = centerY - totalHeight / 2;
-
-      if (options?.shadow) {
-        ctx.shadowColor = "rgba(0,0,0,0.45)";
-        ctx.shadowBlur = 14;
-        ctx.shadowOffsetY = 4;
-      }
-      ctx.fillStyle = color;
-
-      finalLines.forEach((line, idx) => {
-        ctx.fillText(line, x, startY + idx * lineHeight, maxWidth);
-      });
-      ctx.restore();
-    }
-
-    function createGoldGradient(x1: number, y1: number, x2: number, y2: number) {
-      const g = ctx.createLinearGradient(x1, y1, x2, y2);
-      g.addColorStop(0, "#b88933");
-      g.addColorStop(0.28, "#f9e396");
-      g.addColorStop(0.5, "#d4a243");
-      g.addColorStop(0.75, "#fff2bd");
-      g.addColorStop(1, "#a87923");
-      return g;
-    }
-
-    function drawSunRays(cx: number, cy: number, maxR: number, color: string) {
-      ctx.save();
-      ctx.fillStyle = color;
-      const count = 18;
-      for (let i = 0; i < count; i++) {
-        const a1 = (i * Math.PI * 2) / count;
-        const a2 = a1 + Math.PI / count / 2.2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(a1) * maxR, cy + Math.sin(a1) * maxR);
-        ctx.lineTo(cx + Math.cos(a2) * maxR, cy + Math.sin(a2) * maxR);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    function drawBokehStars(count = 36, color = "rgba(255,255,255,0.35)") {
-      ctx.save();
-      for (let i = 0; i < count; i++) {
-        const x = (i * 197 + 67) % W;
-        const y = (i * 113 + 41) % H;
-        const r = i % 4 === 0 ? 3.5 : 2;
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    function drawWavingFlag(
-      x: number,
-      y: number,
-      scale = 1,
-      withPole = true
-    ) {
-      const fw = 156 * scale;
-      const fh = 94 * scale;
-
-      ctx.save();
-      if (withPole) {
-        const poleGrad = ctx.createLinearGradient(x - 6, y, x + 6, y);
-        poleGrad.addColorStop(0, "#b88933");
-        poleGrad.addColorStop(0.5, "#fff0b3");
-        poleGrad.addColorStop(1, "#9c6d20");
-        ctx.strokeStyle = poleGrad;
-        ctx.lineWidth = 6 * scale;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(x, y - 6 * scale);
-        ctx.lineTo(x, y + 175 * scale);
-        ctx.stroke();
-
-        ctx.fillStyle = "#f9e396";
-        ctx.beginPath();
-        ctx.arc(x, y - 10 * scale, 7 * scale, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.bezierCurveTo(
-        x + fw * 0.35,
-        y - 12 * scale,
-        x + fw * 0.65,
-        y + 12 * scale,
-        x + fw,
-        y - 4 * scale
-      );
-      ctx.lineTo(x + fw, y + fh - 4 * scale);
-      ctx.bezierCurveTo(
-        x + fw * 0.65,
-        y + fh + 12 * scale,
-        x + fw * 0.35,
-        y + fh - 12 * scale,
-        x,
-        y + fh
-      );
-      ctx.closePath();
-
-      ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.35)";
-      ctx.shadowBlur = 14;
-      ctx.shadowOffsetY = 6;
-      ctx.fillStyle = "#006a4e";
-      ctx.fill();
-      ctx.restore();
-
-      ctx.clip();
-
-      ctx.fillStyle = "#f42a41";
-      ctx.beginPath();
-      ctx.arc(x + fw * 0.45, y + fh * 0.5, fh * 0.31, 0, Math.PI * 2);
-      ctx.fill();
-
-      const fold = ctx.createLinearGradient(x, y, x + fw, y);
-      fold.addColorStop(0, "rgba(255,255,255,0.14)");
-      fold.addColorStop(0.28, "rgba(0,0,0,0.16)");
-      fold.addColorStop(0.55, "rgba(255,255,255,0.18)");
-      fold.addColorStop(0.82, "rgba(0,0,0,0.18)");
-      fold.addColorStop(1, "rgba(255,255,255,0.1)");
-      ctx.fillStyle = fold;
-      ctx.fillRect(x - 10, y - 20, fw + 20, fh + 40);
-      ctx.restore();
-    }
-
-    function drawUserPhoto(box: {
-      x: number;
-      y: number;
-      w: number;
-      h: number;
-      circle?: boolean;
-      radius?: number;
-      borderColor?: string | CanvasGradient;
-      borderWidth?: number;
-      outerRingColor?: string;
-    }) {
-      const {
-        x,
-        y,
-        w,
-        h,
-        circle = false,
-        radius = 28,
-        borderColor = "#ffffff",
-        borderWidth = 12,
-        outerRingColor,
-      } = box;
-
-      const pathShape = () => {
-        if (circle) {
-          ctx.beginPath();
-          ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) / 2, 0, Math.PI * 2);
-        } else {
-          roundedRectPath(x, y, w, h, radius);
-        }
-      };
-
-      ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.48)";
-      ctx.shadowBlur = 32;
-      ctx.shadowOffsetY = 14;
-      pathShape();
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      pathShape();
-      ctx.clip();
-
-      if (loadedImg) {
-        const scale =
-          Math.max(w / loadedImg.width, h / loadedImg.height) * zoom;
-        const dw = loadedImg.width * scale;
-        const dh = loadedImg.height * scale;
-        const dx = x + (w - dw) / 2 + (posX / 100) * w;
-        const dy = y + (h - dh) / 2 + (posY / 100) * h;
-        ctx.drawImage(loadedImg, dx, dy, dw, dh);
-      } else {
-        const phGrad = ctx.createLinearGradient(x, y, x, y + h);
-        phGrad.addColorStop(0, "#e6efe9");
-        phGrad.addColorStop(1, "#c8dbd0");
-        ctx.fillStyle = phGrad;
-        ctx.fillRect(x, y, w, h);
-
-        ctx.fillStyle = "rgba(21, 85, 54, 0.22)";
-        ctx.beginPath();
-        ctx.arc(x + w / 2, y + h * 0.38, w * 0.14, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(x + w / 2, y + h * 0.78, w * 0.28, Math.PI, 0);
-        ctx.fill();
-
-        drawText("আপনার ছবি", x + w / 2, y + h * 0.56, 38, "#155536");
-      }
-      ctx.restore();
-
-      ctx.save();
-      ctx.strokeStyle = borderColor;
-      ctx.lineWidth = borderWidth;
-      pathShape();
-      ctx.stroke();
-
-      if (outerRingColor) {
-        ctx.strokeStyle = outerRingColor;
-        ctx.lineWidth = 3;
-        if (circle) {
-          ctx.beginPath();
-          ctx.arc(
-            x + w / 2,
-            y + h / 2,
-            Math.min(w, h) / 2 + borderWidth / 2 + 4,
-            0,
-            Math.PI * 2
-          );
-        } else {
-          roundedRectPath(
-            x - borderWidth / 2 - 3,
-            y - borderWidth / 2 - 3,
-            w + borderWidth + 6,
-            h + borderWidth + 6,
-            radius + 5
-          );
-        }
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    function drawBrush(y: number, color: string, height: number) {
-      ctx.save();
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.bezierCurveTo(260, y - height, 520, y + height, 1080, y - 18);
-      ctx.lineTo(1080, y + height);
-      ctx.bezierCurveTo(720, y + height * 2, 340, y + height, 0, y + height);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    function drawSmritiSoudho(cx: number, baseY: number) {
-      const layers = [
-        { hw: 340, topY: baseY - 105 },
-        { hw: 282, topY: baseY - 145 },
-        { hw: 226, topY: baseY - 190 },
-        { hw: 175, topY: baseY - 238 },
-        { hw: 128, topY: baseY - 285 },
-        { hw: 86, topY: baseY - 332 },
-        { hw: 46, topY: baseY - 382 },
-      ];
-
-      ctx.save();
-      layers.forEach((layer, idx) => {
-        const leftShade = idx % 2 === 0 ? "#f2e6ca" : "#e5d4ae";
-        const rightShade = idx % 2 === 0 ? "#c7b287" : "#b39c70";
-
-        ctx.fillStyle = leftShade;
-        ctx.beginPath();
-        ctx.moveTo(cx - layer.hw, baseY);
-        ctx.lineTo(cx, layer.topY);
-        ctx.lineTo(cx, baseY);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = rightShade;
-        ctx.beginPath();
-        ctx.moveTo(cx, baseY);
-        ctx.lineTo(cx, layer.topY);
-        ctx.lineTo(cx + layer.hw, baseY);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.strokeStyle = "rgba(4, 34, 23, 0.55)";
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(cx - layer.hw, baseY);
-        ctx.lineTo(cx, layer.topY);
-        ctx.lineTo(cx + layer.hw, baseY);
-        ctx.stroke();
-      });
-
-      ctx.fillStyle = "#dfd0ad";
-      ctx.fillRect(cx - 400, baseY, 800, 12);
-      ctx.fillStyle = "#b8a378";
-      ctx.fillRect(cx - 435, baseY + 12, 870, 10);
-
-      const waterGrad = ctx.createLinearGradient(0, baseY + 24, 0, baseY + 62);
-      waterGrad.addColorStop(0, "rgba(217, 32, 48, 0.28)");
-      waterGrad.addColorStop(1, "rgba(2, 26, 18, 0)");
-      ctx.fillStyle = waterGrad;
-      ctx.fillRect(cx - 430, baseY + 24, 860, 38);
-
-      for (let r = 0; r < 5; r++) {
-        const rw = 640 - r * 95;
-        const ry = baseY + 28 + r * 7;
-        ctx.strokeStyle = `rgba(245, 230, 196, ${0.35 - r * 0.06})`;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cx - rw / 2, ry);
-        ctx.lineTo(cx + rw / 2, ry);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    function drawBangladeshMap(x: number, y: number, w: number, h: number) {
-      ctx.save();
-      ctx.beginPath();
-      BD_MAP_POINTS.forEach(([nx, ny], idx) => {
-        const px = x + nx * w;
-        const py = y + ny * h;
-        if (idx === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      ctx.closePath();
-
-      ctx.save();
-      ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
-      ctx.shadowBlur = 28;
-      ctx.shadowOffsetY = 12;
-      const mapFill = ctx.createLinearGradient(x, y, x + w, y + h);
-      mapFill.addColorStop(0, "rgba(9, 130, 79, 0.94)");
-      mapFill.addColorStop(1, "rgba(2, 69, 41, 0.94)");
-      ctx.fillStyle = mapFill;
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      ctx.clip();
-      const innerSun = ctx.createRadialGradient(
-        x + w * 0.52,
-        y + h * 0.48,
-        10,
-        x + w * 0.52,
-        y + h * 0.48,
-        w * 0.42
-      );
-      innerSun.addColorStop(0, "rgba(232, 34, 48, 0.72)");
-      innerSun.addColorStop(0.55, "rgba(232, 34, 48, 0.25)");
-      innerSun.addColorStop(1, "rgba(232, 34, 48, 0)");
-      ctx.fillStyle = innerSun;
-      ctx.fillRect(x, y, w, h);
-      ctx.restore();
-
-      ctx.strokeStyle = createGoldGradient(x, y, x + w, y + h);
-      ctx.lineWidth = 5;
-      ctx.lineJoin = "round";
-      ctx.stroke();
-
-      const dhakaX = x + w * 0.56;
-      const dhakaY = y + h * 0.48;
-      ctx.fillStyle = "#ffe6a0";
-      ctx.beginPath();
-      ctx.arc(dhakaX, dhakaY, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255, 230, 160, 0.45)";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(dhakaX, dhakaY, 16, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.restore();
-    }
-
-    const customCaption = caption.trim();
-
-    function renderHero() {
-      const bg = ctx.createLinearGradient(0, 0, W, H);
-      bg.addColorStop(0, "#003927");
-      bg.addColorStop(0.52, "#087542");
-      bg.addColorStop(1, "#02261b");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-
-      const glow = ctx.createRadialGradient(540, 220, 20, 540, 220, 420);
-      glow.addColorStop(0, "rgba(229, 42, 50, 0.22)");
-      glow.addColorStop(1, "rgba(229, 42, 50, 0)");
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, W, 650);
-
-      drawSunRays(540, 240, 750, "rgba(255,255,255,0.03)");
-      drawBokehStars(32, "rgba(255, 240, 195, 0.35)");
-      drawWavingFlag(845, 58, 0.95, true);
-
-      drawText("১৬ ডিসেম্বর", 540, 112, 62, "#ffffff", { shadow: true });
-      drawText("মহান", 540, 204, 84, "#ffe6a0", { shadow: true });
-      drawText("বিজয় দিবস", 540, 304, 108, "#ffffff", { shadow: true });
-
-      ctx.save();
-      ctx.strokeStyle = "#e52a32";
-      ctx.lineWidth = 11;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(250, 378);
-      ctx.lineTo(830, 378);
-      ctx.stroke();
-      ctx.restore();
-
-      drawBrush(892, "#e21b2d", 36);
-      drawBrush(952, "#087b45", 42);
-
-      drawUserPhoto({
-        x: 92,
-        y: 422,
-        w: 455,
-        h: 455,
-        circle: true,
-        borderColor: "#ffffff",
-        borderWidth: 13,
-        outerRingColor: "rgba(255, 230, 160, 0.65)",
-      });
-
-      ctx.save();
-      roundedRectPath(575, 468, 425, 345, 28);
-      ctx.fillStyle = "rgba(2, 24, 16, 0.42)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255, 230, 160, 0.35)";
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      ctx.restore();
-
-      if (customCaption) {
-        drawText("শ্রদ্ধা ও ভালোবাসা", 787, 534, 34, "#ffe6a0", {
-          shadow: true,
-        });
-        drawWrappedText(customCaption, 787, 636, 29, "#ffffff", 365, 42, {
-          maxLines: 3,
-          shadow: true,
-        });
-      } else {
-        drawText("শ্রদ্ধা", 787, 565, 72, "#ffe6a0", { shadow: true });
-        drawText("ভালোবাসা", 787, 662, 66, "#ffffff", { shadow: true });
-      }
-
-      ctx.save();
-      ctx.fillStyle = "#e52a32";
-      roundedRectPath(712, 745, 70, 8, 4);
-      ctx.fill();
-      ctx.fillStyle = "#19a861";
-      roundedRectPath(792, 745, 70, 8, 4);
-      ctx.fill();
-      ctx.restore();
-
-      drawText(name || "আপনার নাম", 540, 1072, 72, "#ffffff", {
-        shadow: true,
-      });
-      drawText(district || "আপনার জেলা", 540, 1148, 46, "#ffe6a0", {
-        weight: "600",
-      });
-
-      drawText("আমার বিজয়, আমার পরিচয়", 540, 1244, 34, "#ffffff");
-      drawText(
-        "বাংলাদেশ • ১৬ ডিসেম্বর",
-        540,
-        1298,
-        26,
-        "rgba(255,255,255,0.85)",
-        { weight: "500" }
-      );
-    }
-
-    function renderMemorial() {
-      const bg = ctx.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, "#021810");
-      bg.addColorStop(0.45, "#073d28");
-      bg.addColorStop(1, "#021a11");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-
-      const sunGlow = ctx.createRadialGradient(540, 520, 30, 540, 520, 380);
-      sunGlow.addColorStop(0, "rgba(235, 38, 52, 0.55)");
-      sunGlow.addColorStop(0.5, "rgba(215, 30, 42, 0.16)");
-      sunGlow.addColorStop(1, "rgba(2, 24, 16, 0)");
-      ctx.fillStyle = sunGlow;
-      ctx.fillRect(0, 140, W, 720);
-
-      drawSunRays(540, 520, 680, "rgba(255, 224, 165, 0.04)");
-      drawBokehStars(34, "rgba(255, 232, 175, 0.32)");
-
-      ctx.save();
-      const sunDisc = ctx.createRadialGradient(540, 490, 20, 540, 520, 155);
-      sunDisc.addColorStop(0, "#ff4d58");
-      sunDisc.addColorStop(1, "#c91826");
-      ctx.fillStyle = sunDisc;
-      ctx.beginPath();
-      ctx.arc(540, 520, 145, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      roundedRectPath(355, 50, 370, 48, 24);
-      ctx.fillStyle = "#c91826";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255, 228, 160, 0.7)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-
-      drawText("১৬ ডিসেম্বর • ১৯৭১", 540, 74, 27, "#ffffff", {
-        weight: "600",
-      });
-      drawText("মহান বিজয় দিবস", 540, 152, 84, "#ffffff", { shadow: true });
-      drawText("বীর শহীদদের প্রতি বিনম্র শ্রদ্ধা", 540, 214, 32, "#ffe4a0", {
-        weight: "600",
-      });
-
-      drawSmritiSoudho(540, 608);
-
-      drawUserPhoto({
-        x: 90,
-        y: 682,
-        w: 375,
-        h: 365,
-        circle: false,
-        radius: 30,
-        borderColor: "#ffffff",
-        borderWidth: 10,
-        outerRingColor: "rgba(229, 198, 130, 0.75)",
-      });
-
-      ctx.save();
-      roundedRectPath(498, 692, 492, 345, 28);
-      ctx.fillStyle = "rgba(3, 22, 15, 0.62)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(229, 198, 130, 0.48)";
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      ctx.restore();
-
-      drawWavingFlag(668, 720, 0.88, false);
-
-      if (customCaption) {
-        drawText("শ্রদ্ধায় অবনত", 744, 845, 40, "#ffe4a0", { shadow: true });
-        drawWrappedText(customCaption, 744, 916, 26, "#ffffff", 430, 35, {
-          maxLines: 2,
-        });
-      } else {
-        drawText("শ্রদ্ধায় অবনত", 744, 864, 54, "#ffe4a0", { shadow: true });
-        drawText("চেতনায় অম্লান বাংলাদেশ", 744, 926, 32, "#ffffff", {
-          weight: "600",
-        });
-      }
-
-      ctx.save();
-      ctx.fillStyle = "#d92030";
-      roundedRectPath(664, 982, 74, 7, 3.5);
-      ctx.fill();
-      ctx.fillStyle = "#16a05d";
-      roundedRectPath(750, 982, 74, 7, 3.5);
-      ctx.fill();
-      ctx.restore();
-
-      drawText(name || "আপনার নাম", 540, 1122, 68, "#ffffff", {
-        shadow: true,
-      });
-      drawText(district || "আপনার জেলা", 540, 1192, 40, "#ffe4a0", {
-        weight: "600",
-      });
-
-      ctx.save();
-      ctx.strokeStyle = "rgba(229, 198, 130, 0.45)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(310, 1242);
-      ctx.lineTo(770, 1242);
-      ctx.stroke();
-      ctx.restore();
-
-      drawText(
-        "আমার বিজয়, আমার পরিচয় • বাংলাদেশ",
-        540,
-        1288,
-        29,
-        "rgba(255,255,255,0.88)",
-        { weight: "600" }
-      );
-    }
-
-    function renderMap() {
-      const bg = ctx.createLinearGradient(0, 0, W, H);
-      bg.addColorStop(0, "#021c13");
-      bg.addColorStop(0.5, "#084b30");
-      bg.addColorStop(1, "#021810");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.save();
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
-      ctx.lineWidth = 1.5;
-      for (let gx = 90; gx < W; gx += 90) {
-        ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, H);
-        ctx.stroke();
-      }
-      for (let gy = 90; gy < H; gy += 90) {
-        ctx.beginPath();
-        ctx.moveTo(0, gy);
-        ctx.lineTo(W, gy);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      drawSunRays(770, 500, 760, "rgba(255, 224, 160, 0.035)");
-      drawBokehStars(34, "rgba(255, 232, 175, 0.35)");
-
-      const sunGlow = ctx.createRadialGradient(780, 495, 20, 780, 495, 260);
-      sunGlow.addColorStop(0, "rgba(229, 34, 48, 0.7)");
-      sunGlow.addColorStop(0.55, "rgba(215, 28, 42, 0.25)");
-      sunGlow.addColorStop(1, "rgba(2, 24, 16, 0)");
-      ctx.fillStyle = sunGlow;
-      ctx.beginPath();
-      ctx.arc(780, 495, 260, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.save();
-      ctx.fillStyle = "rgba(217, 32, 48, 0.88)";
-      ctx.beginPath();
-      ctx.arc(780, 495, 148, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      roundedRectPath(320, 48, 440, 48, 24);
-      ctx.fillStyle = "#c91826";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255, 228, 160, 0.75)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-
-      drawText("১৬ ডিসেম্বর • স্বাধীন বাংলাদেশ", 540, 72, 27, "#ffffff", {
-        weight: "600",
-      });
-      drawText("বিজয়ের মানচিত্র", 540, 152, 86, "#ffffff", { shadow: true });
-
-      ctx.save();
-      ctx.fillStyle = "#e52a32";
-      roundedRectPath(430, 208, 100, 7, 3.5);
-      ctx.fill();
-      ctx.fillStyle = "#ffe4a0";
-      roundedRectPath(544, 208, 100, 7, 3.5);
-      ctx.fill();
-      ctx.restore();
-
-      drawUserPhoto({
-        x: 84,
-        y: 282,
-        w: 432,
-        h: 500,
-        circle: false,
-        radius: 34,
-        borderColor: "#ffffff",
-        borderWidth: 11,
-        outerRingColor: "rgba(245, 212, 130, 0.8)",
-      });
-
-      drawBangladeshMap(548, 248, 448, 565);
-
-      ctx.save();
-      roundedRectPath(84, 845, 912, 322, 28);
-      ctx.fillStyle = "rgba(2, 20, 13, 0.64)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(245, 212, 130, 0.52)";
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-
-      roundedRectPath(84, 845, 912, 322, 28);
-      ctx.clip();
-      ctx.fillStyle = "#d92030";
-      ctx.fillRect(84, 845, 16, 322);
-      ctx.restore();
-
-      const mapCaption =
-        customCaption ||
-        "লাল-সবুজের পতাকা আর মানচিত্রে আমাদের চিরন্তন অস্তিত্ব।";
-      drawWrappedText(mapCaption, 548, 916, 30, "#ffe4a0", 810, 42, {
-        maxLines: 2,
-      });
-
-      ctx.save();
-      ctx.strokeStyle = "rgba(245, 212, 130, 0.35)";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(220, 982);
-      ctx.lineTo(860, 982);
-      ctx.stroke();
-      ctx.restore();
-
-      drawText(name || "আপনার নাম", 540, 1046, 66, "#ffffff", {
-        shadow: true,
-      });
-      drawText(district || "আপনার জেলা", 540, 1116, 38, "#f5d482", {
-        weight: "600",
-      });
-
-      drawText("আমার বিজয়, আমার পরিচয়", 540, 1232, 34, "#ffffff");
-      drawText(
-        "বাংলাদেশ • ১৬ ডিসেম্বর",
-        540,
-        1288,
-        26,
-        "rgba(255,255,255,0.82)",
-        { weight: "500" }
-      );
-    }
-
-    function renderSpotlight() {
-      const bg = ctx.createRadialGradient(540, 540, 80, 540, 675, 860);
-      bg.addColorStop(0, "#0a4c32");
-      bg.addColorStop(0.58, "#042317");
-      bg.addColorStop(1, "#02120c");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.save();
-      ctx.fillStyle = "#c91826";
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(440, 0);
-      ctx.lineTo(0, 360);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#0b824a";
-      ctx.beginPath();
-      ctx.moveTo(440, 0);
-      ctx.lineTo(505, 0);
-      ctx.lineTo(0, 415);
-      ctx.lineTo(0, 360);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#08663a";
-      ctx.beginPath();
-      ctx.moveTo(1080, 960);
-      ctx.lineTo(1080, 1350);
-      ctx.lineTo(620, 1350);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#c91826";
-      ctx.beginPath();
-      ctx.moveTo(1080, 915);
-      ctx.lineTo(1080, 960);
-      ctx.lineTo(620, 1350);
-      ctx.lineTo(565, 1350);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-
-      drawBokehStars(36, "rgba(255, 232, 175, 0.3)");
-      drawWavingFlag(850, 60, 0.92, true);
-
-      ctx.save();
-      roundedRectPath(345, 50, 390, 46, 23);
-      ctx.fillStyle = "rgba(201, 24, 38, 0.92)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255, 228, 160, 0.7)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-
-      drawText("১৬ ডিসেম্বর • মহান বিজয় দিবস", 540, 73, 25, "#ffffff", {
-        weight: "600",
-      });
-      drawText("লাল-সবুজের", 540, 148, 56, "#ffe4a0", { shadow: true });
-      drawText("বিজয় গর্ব", 540, 234, 96, "#ffffff", { shadow: true });
-
-      ctx.save();
-      ctx.setLineDash([16, 12]);
-      ctx.strokeStyle = "rgba(255, 228, 160, 0.7)";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(540, 545, 272, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.save();
-      ctx.strokeStyle = "#d92030";
-      ctx.lineWidth = 10;
-      ctx.beginPath();
-      ctx.arc(540, 545, 254, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      drawUserPhoto({
-        x: 300,
-        y: 305,
-        w: 480,
-        h: 480,
-        circle: true,
-        borderColor: "#ffffff",
-        borderWidth: 12,
-      });
-
-      ctx.save();
-      roundedRectPath(96, 834, 888, 124, 24);
-      ctx.fillStyle = "rgba(3, 22, 15, 0.72)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255, 228, 160, 0.45)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-
-      const spotCaption =
-        customCaption ||
-        "১৬ ডিসেম্বর মানে লাল-সবুজের গর্বে বুক ভরে নিশ্বাস নেওয়ার দিন।";
-      drawWrappedText(spotCaption, 540, 896, 30, "#ffe4a0", 810, 42, {
-        maxLines: 2,
-      });
-
-      drawText(name || "আপনার নাম", 540, 1032, 70, "#ffffff", {
-        shadow: true,
-      });
-      drawText(district || "আপনার জেলা", 540, 1104, 42, "#ffe4a0", {
-        weight: "600",
-      });
-
-      drawText("আমার বিজয়, আমার পরিচয়", 540, 1218, 34, "#ffffff");
-      drawText(
-        "বাংলাদেশ • ১৬ ডিসেম্বর",
-        540,
-        1274,
-        26,
-        "rgba(255,255,255,0.85)",
-        { weight: "500" }
-      );
-    }
-
-    function renderPortrait() {
-      const bg = ctx.createRadialGradient(540, 440, 60, 540, 675, 860);
-      bg.addColorStop(0, "#0d452f");
-      bg.addColorStop(0.55, "#052217");
-      bg.addColorStop(1, "#020f0a");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-
-      drawSunRays(540, 560, 950, "rgba(245, 215, 145, 0.03)");
-      drawBokehStars(40, "rgba(249, 227, 150, 0.35)");
-
-      const goldGrad = createGoldGradient(60, 60, 1020, 1290);
-
-      ctx.save();
-      ctx.strokeStyle = goldGrad;
-      ctx.lineWidth = 11;
-      roundedRectPath(34, 34, 1012, 1282, 22);
-      ctx.stroke();
-
-      ctx.strokeStyle = "rgba(255, 242, 189, 0.45)";
-      ctx.lineWidth = 2.5;
-      roundedRectPath(54, 54, 972, 1242, 14);
-      ctx.stroke();
-      ctx.restore();
-
-      drawWavingFlag(478, 86, 0.78, false);
-
-      ctx.save();
-      ctx.strokeStyle = "rgba(249, 227, 150, 0.55)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(180, 124);
-      ctx.lineTo(445, 124);
-      ctx.moveTo(635, 124);
-      ctx.lineTo(900, 124);
-      ctx.stroke();
-      ctx.restore();
-
-      drawText("১৬ ডিসেম্বর • মহান বিজয় দিবস", 540, 198, 36, goldGrad);
-      drawText("আমার বাংলাদেশ", 540, 266, 76, "#ffffff", { shadow: true });
-
-      const halo = ctx.createRadialGradient(540, 595, 160, 540, 595, 380);
-      halo.addColorStop(0, "rgba(249, 227, 150, 0.25)");
-      halo.addColorStop(1, "rgba(249, 227, 150, 0)");
-      ctx.fillStyle = halo;
-      ctx.fillRect(140, 250, 800, 690);
-
-      drawUserPhoto({
-        x: 245,
-        y: 325,
-        w: 590,
-        h: 550,
-        circle: false,
-        radius: 42,
-        borderColor: goldGrad,
-        borderWidth: 12,
-        outerRingColor: "rgba(255, 255, 255, 0.45)",
-      });
-
-      ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.45)";
-      ctx.shadowBlur = 16;
-      ctx.shadowOffsetY = 6;
-      roundedRectPath(350, 845, 380, 58, 29);
-      ctx.fillStyle = "#cc1928";
-      ctx.fill();
-      ctx.strokeStyle = goldGrad;
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.restore();
-
-      drawText("বিজয়ের শুভেচ্ছা", 540, 874, 30, "#ffffff");
-
-      drawText(name || "আপনার নাম", 540, 972, 72, goldGrad, { shadow: true });
-      drawText(district || "আপনার জেলা", 540, 1044, 42, "#ffffff", {
-        weight: "600",
-      });
-
-      ctx.save();
-      ctx.strokeStyle = "rgba(249, 227, 150, 0.5)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(270, 1100);
-      ctx.lineTo(518, 1100);
-      ctx.moveTo(562, 1100);
-      ctx.lineTo(810, 1100);
-      ctx.stroke();
-
-      ctx.fillStyle = "#cc1928";
-      ctx.translate(540, 1100);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillRect(-8, -8, 16, 16);
-      ctx.restore();
-
-      const portraitCaption =
-        customCaption || "স্বাধীনতার গৌরব • আমার বিজয়, আমার পরিচয়";
-      drawWrappedText(portraitCaption, 540, 1164, 31, "#f7e1a0", 850, 40, {
-        maxLines: 2,
-      });
-
-      drawText(
-        "বাংলাদেশ • ১৬ ডিসেম্বর",
-        540,
-        1236,
-        27,
-        "rgba(255,255,255,0.78)",
-        { weight: "500" }
-      );
-    }
-
-    function renderHeritage() {
-      const bg = ctx.createLinearGradient(0, 0, W, H);
-      bg.addColorStop(0, "#f7ebd0");
-      bg.addColorStop(0.5, "#ebd6a7");
-      bg.addColorStop(1, "#dfc286");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.save();
-      ctx.strokeStyle = "rgba(120, 82, 35, 0.045)";
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 90; i++) {
-        const py = (i * 19) % H;
-        ctx.beginPath();
-        ctx.moveTo(0, py);
-        ctx.lineTo(W, py + ((i % 3) - 1) * 8);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      ctx.save();
-      const wm = ctx.createRadialGradient(770, 440, 10, 770, 440, 230);
-      wm.addColorStop(0, "rgba(181, 29, 41, 0.14)");
-      wm.addColorStop(1, "rgba(181, 29, 41, 0)");
-      ctx.fillStyle = wm;
-      ctx.beginPath();
-      ctx.arc(770, 440, 230, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      ctx.strokeStyle = "#0e4d30";
-      ctx.lineWidth = 13;
-      ctx.strokeRect(34, 34, 1012, 1282);
-
-      ctx.strokeStyle = "#9c6f34";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(56, 56, 968, 1238);
-
-      ctx.fillStyle = "#0e4d30";
-      const corners = [
-        [48, 48],
-        [1014, 48],
-        [48, 1284],
-        [1014, 1284],
-      ];
-      corners.forEach(([cx, cy]) => {
-        ctx.fillRect(cx - 8, cy - 8, 24, 24);
-      });
-      ctx.restore();
-
-      ctx.save();
-      ctx.strokeStyle = "#0e4d30";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(100, 92);
-      ctx.lineTo(980, 92);
-      ctx.moveTo(100, 146);
-      ctx.lineTo(980, 146);
-      ctx.stroke();
-      ctx.restore();
-
-      drawText("১৯৭১  ★  ১৬ ডিসেম্বর  ★  মহান বিজয় দিবস", 540, 120, 27, "#9e1c28", {
-        family: serifFont,
-      });
-
-      drawText("আমাদের গৌরব,", 540, 212, 66, "#0e4d30", {
-        family: serifFont,
-      });
-      drawText("বিজয়ের ইতিহাস", 540, 298, 90, "#a61b26", {
-        family: serifFont,
-      });
-
-      ctx.save();
-      ctx.shadowColor = "rgba(65, 42, 15, 0.28)";
-      ctx.shadowBlur = 24;
-      ctx.shadowOffsetY = 10;
-      roundedRectPath(92, 372, 436, 488, 16);
-      ctx.fillStyle = "#fffaf0";
-      ctx.fill();
-      ctx.strokeStyle = "#c9ad78";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-
-      drawUserPhoto({
-        x: 112,
-        y: 392,
-        w: 396,
-        h: 448,
-        circle: false,
-        radius: 10,
-        borderColor: "#9c6f34",
-        borderWidth: 3,
-      });
-
-      ctx.save();
-      ctx.translate(122, 400);
-      ctx.rotate(-0.18);
-      ctx.beginPath();
-      ctx.arc(0, 0, 44, 0, Math.PI * 2);
-      ctx.fillStyle = "#a61b26";
-      ctx.fill();
-      ctx.strokeStyle = "#fff8e7";
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      drawText("১৬", 0, -10, 24, "#fff8e7", { family: serifFont });
-      drawText("ডিসেম্বর", 0, 14, 15, "#ffe5a3", { weight: "600" });
-      ctx.restore();
-
-      drawWavingFlag(690, 396, 1.08, false);
-
-      if (customCaption) {
-        drawWrappedText(customCaption, 775, 580, 29, "#0e4d30", 385, 42, {
-          family: serifFont,
-          maxLines: 3,
-        });
-        drawText("শ্রদ্ধা ও ভালোবাসায়", 775, 686, 36, "#a61b26", {
-          family: serifFont,
-        });
-      } else {
-        drawText("এক সাগর রক্তের বিনিময়ে", 775, 558, 33, "#0e4d30", {
-          family: serifFont,
-          weight: "600",
-        });
-        drawText("অর্জিত আমাদের স্বাধীনতা", 775, 608, 33, "#0e4d30", {
-          family: serifFont,
-          weight: "600",
-        });
-        drawText("শ্রদ্ধা ও ভালোবাসায়", 775, 678, 42, "#a61b26", {
-          family: serifFont,
-        });
-      }
-
-      ctx.save();
-      ctx.strokeStyle = "rgba(166, 27, 38, 0.45)";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(775, 788, 60, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(775, 788, 50, 0, Math.PI * 2);
-      ctx.stroke();
-      drawText("বাংলাদেশ", 775, 772, 20, "rgba(166, 27, 38, 0.72)", {
-        family: serifFont,
-      });
-      drawText("★ ১৯৭১ ★", 775, 800, 18, "rgba(14, 77, 48, 0.78)");
-      ctx.restore();
-
-      ctx.save();
-      ctx.shadowColor = "rgba(20, 40, 25, 0.25)";
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetY = 8;
-      roundedRectPath(92, 912, 896, 188, 20);
-      ctx.fillStyle = "#0e4d30";
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      roundedRectPath(92, 912, 896, 188, 20);
-      ctx.clip();
-      ctx.fillStyle = "#a61b26";
-      ctx.fillRect(92, 912, 24, 188);
-      ctx.fillRect(964, 912, 24, 188);
-      ctx.restore();
-
-      ctx.save();
-      roundedRectPath(122, 922, 836, 168, 12);
-      ctx.strokeStyle = "rgba(235, 200, 130, 0.65)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-
-      drawText(name || "আপনার নাম", 540, 982, 64, "#fff7df", {
-        family: serifFont,
-        shadow: true,
-      });
-      drawText(district || "আপনার জেলা", 540, 1052, 38, "#f3cf7c", {
-        weight: "600",
-      });
-
-      drawText("আমার বিজয়, আমার পরিচয়", 540, 1172, 38, "#0e4d30", {
-        family: serifFont,
-      });
-      drawText("বাংলাদেশ • ১৬ ডিসেম্বর", 540, 1230, 27, "#8c1d26", {
-        weight: "600",
-      });
-    }
-
-    ctx.clearRect(0, 0, W, H);
-    if (design === "hero") renderHero();
-    if (design === "memorial") renderMemorial();
-    if (design === "map") renderMap();
-    if (design === "spotlight") renderSpotlight();
-    if (design === "portrait") renderPortrait();
-    if (design === "heritage") renderHeritage();
-  }, [
-    loadedImg,
-    fontsTick,
-    name,
-    district,
-    caption,
-    design,
-    zoom,
-    posX,
-    posY,
-    step,
-  ]);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    renderPoster({
+      ctx,
+      design,
+      name,
+      district,
+      caption,
+      loadedImg: activeImg,
+      zoom,
+      posX,
+      posY,
+    });
+  }, [activeImg, fontsTick, name, district, caption, design, zoom, posX, posY, step]);
 
   function goToStep(nextStep: number) {
     setStep(nextStep);
     if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      requestAnimationFrame(() => {
+        try {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } catch {
+          window.scrollTo(0, 0);
+        }
+      });
     }
   }
 
@@ -1631,7 +1606,6 @@ export default function EditorPage() {
   return (
     <main className="min-h-screen bg-slate-100 px-3 py-4">
       <div className="mx-auto max-w-2xl space-y-4">
-        {/* হেডার */}
         <header className="rounded-2xl bg-green-900 px-4 py-4 text-center text-white shadow-lg">
           <div className="flex items-center justify-center gap-2">
             <span className="text-2xl">🇧🇩</span>
@@ -1648,9 +1622,10 @@ export default function EditorPage() {
         <nav className="sticky top-2 z-20 grid grid-cols-4 gap-1.5 rounded-2xl bg-white/95 p-2 shadow-md backdrop-blur">
           {steps.map((s) => (
             <button
+              type="button"
               key={s.id}
               onClick={() => goToStep(s.id)}
-              className={`rounded-xl px-1.5 py-2 text-center text-xs font-bold transition sm:text-sm ${
+              className={`cursor-pointer rounded-xl px-1.5 py-2 text-center text-xs font-bold transition sm:text-sm ${
                 step === s.id
                   ? "bg-green-700 text-white shadow"
                   : "bg-slate-100 text-slate-700 hover:bg-green-50"
@@ -1661,22 +1636,20 @@ export default function EditorPage() {
           ))}
         </nav>
 
-        {/* শেয়ার করা লিংক থেকে আসলে ব্যানার */}
         {isFromSharedLink && !photo && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-green-300 bg-green-50 p-3 text-sm text-green-900 shadow-sm">
             <span>🔗 শেয়ার করা ডিজাইন! নিজের ছবি বসাতে ধাপ ১-এ যান।</span>
             <button
+              type="button"
               onClick={() => goToStep(1)}
-              className="rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white"
+              className="cursor-pointer rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white"
             >
               📷 ছবি যোগ করুন
             </button>
           </div>
         )}
 
-        {/* =============================================================== */}
         {/* ধাপ ১: আপনার তথ্য ও ছবি */}
-        {/* =============================================================== */}
         {step === 1 && (
           <section className="space-y-4 rounded-2xl bg-white p-4 shadow">
             <h2 className="text-xl font-bold text-green-900">
@@ -1725,40 +1698,39 @@ export default function EditorPage() {
             </div>
 
             <button
+              type="button"
               onClick={() => goToStep(2)}
-              className="w-full rounded-xl bg-green-700 p-3.5 text-base font-bold text-white shadow transition hover:bg-green-800"
+              className="w-full cursor-pointer rounded-xl bg-green-700 p-3.5 text-base font-bold text-white shadow transition hover:bg-green-800 active:scale-95"
             >
               পরবর্তী ধাপ: ডিজাইন বাছাই ▶
             </button>
           </section>
         )}
 
-        {/* =============================================================== */}
-        {/* ধাপ ২, ৩, ৪-এ উপরে পোস্টার প্রিভিউ */}
-        {/* =============================================================== */}
-        {step >= 2 && (
-          <section className="rounded-2xl bg-white p-3 shadow">
-            <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-sm font-bold text-green-900">
-                লাইভ পোস্টার প্রিভিউ
-              </span>
-              <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">
-                {designs.find((d) => d.id === design)?.name}
-              </span>
-            </div>
+        {/* লাইভ পোস্টার প্রিভিউ (ক্যানভাস সবসময় মাউন্ট করা থাকে) */}
+        <section
+          className={
+            step >= 2 ? "rounded-2xl bg-white p-3 shadow" : "hidden"
+          }
+        >
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="text-sm font-bold text-green-900">
+              লাইভ পোস্টার প্রিভিউ
+            </span>
+            <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">
+              {designs.find((d) => d.id === design)?.name}
+            </span>
+          </div>
 
-            <canvas
-              ref={canvasRef}
-              width={1080}
-              height={1350}
-              className="w-full rounded-xl border shadow"
-            />
-          </section>
-        )}
+          <canvas
+            ref={canvasRef}
+            width={1080}
+            height={1350}
+            className="w-full rounded-xl border shadow"
+          />
+        </section>
 
-        {/* =============================================================== */}
         {/* ধাপ ২: ডিজাইন নির্বাচন */}
-        {/* =============================================================== */}
         {step === 2 && (
           <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
             <h2 className="text-xl font-bold text-green-900">
@@ -1768,9 +1740,10 @@ export default function EditorPage() {
             <div className="grid grid-cols-2 gap-3">
               {designs.map((item) => (
                 <button
+                  type="button"
                   key={item.id}
                   onClick={() => setDesign(item.id)}
-                  className={`flex flex-col items-start rounded-xl border-2 p-3 text-left transition ${
+                  className={`flex cursor-pointer flex-col items-start rounded-xl border-2 p-3 text-left transition ${
                     design === item.id
                       ? "border-green-700 bg-green-100 text-green-900 shadow-sm"
                       : "border-slate-200 bg-white hover:border-green-300"
@@ -1786,14 +1759,16 @@ export default function EditorPage() {
 
             <div className="flex gap-2 pt-2">
               <button
+                type="button"
                 onClick={() => goToStep(1)}
-                className="w-1/3 rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
+                className="w-1/3 cursor-pointer rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
               >
                 ◀ আগের ধাপ
               </button>
               <button
+                type="button"
                 onClick={() => goToStep(3)}
-                className="w-2/3 rounded-xl bg-green-700 p-3 text-sm font-bold text-white shadow hover:bg-green-800"
+                className="w-2/3 cursor-pointer rounded-xl bg-green-700 p-3 text-sm font-bold text-white shadow hover:bg-green-800"
               >
                 পরবর্তী: ক্যাপশন বাছাই ▶
               </button>
@@ -1801,9 +1776,7 @@ export default function EditorPage() {
           </section>
         )}
 
-        {/* =============================================================== */}
         {/* ধাপ ৩: বিজয়ের ক্যাপশন / বাণী */}
-        {/* =============================================================== */}
         {step === 3 && (
           <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
             <div className="flex items-center justify-between">
@@ -1812,8 +1785,9 @@ export default function EditorPage() {
               </h2>
               {caption && (
                 <button
+                  type="button"
                   onClick={() => setCaption("")}
-                  className="rounded-lg bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                  className="cursor-pointer rounded-lg bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
                 >
                   ডিফল্টে ফিরুন
                 </button>
@@ -1830,9 +1804,10 @@ export default function EditorPage() {
             <div className="flex flex-wrap gap-2">
               {captionCategories.map((cat) => (
                 <button
+                  type="button"
                   key={cat.id}
                   onClick={() => setActiveTab(cat.id)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                     activeTab === cat.id
                       ? "bg-green-700 text-white"
                       : "bg-slate-100 text-slate-700 hover:bg-slate-200"
@@ -1857,14 +1832,16 @@ export default function EditorPage() {
                     }`}
                   >
                     <button
+                      type="button"
                       onClick={() => setCaption(item)}
-                      className="flex-1 text-left leading-snug"
+                      className="flex-1 cursor-pointer text-left leading-snug"
                     >
                       {item}
                     </button>
                     <button
+                      type="button"
                       onClick={() => copyCaption(item, key)}
-                      className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                      className="shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                     >
                       {copiedIdx === key ? "কপি ✓" : "কপি"}
                     </button>
@@ -1875,14 +1852,16 @@ export default function EditorPage() {
 
             <div className="flex gap-2 pt-2">
               <button
+                type="button"
                 onClick={() => goToStep(2)}
-                className="w-1/3 rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
+                className="w-1/3 cursor-pointer rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
               >
                 ◀ আগের ধাপ
               </button>
               <button
+                type="button"
                 onClick={() => goToStep(4)}
-                className="w-2/3 rounded-xl bg-green-700 p-3 text-sm font-bold text-white shadow hover:bg-green-800"
+                className="w-2/3 cursor-pointer rounded-xl bg-green-700 p-3 text-sm font-bold text-white shadow hover:bg-green-800"
               >
                 পরবর্তী: ছবি সাজান ও শেয়ার ▶
               </button>
@@ -1890,9 +1869,7 @@ export default function EditorPage() {
           </section>
         )}
 
-        {/* =============================================================== */}
         {/* ধাপ ৪: পোস্টারের নিচেই ছবি সাজান + ডাউনলোড + শেয়ার + লিংক */}
-        {/* =============================================================== */}
         {step === 4 && (
           <>
             <section className="space-y-4 rounded-2xl bg-white p-4 shadow">
@@ -1901,18 +1878,18 @@ export default function EditorPage() {
                   ৪. ছবি সাজান (পোস্টার দেখে সরান)
                 </h2>
                 <button
+                  type="button"
                   onClick={() => {
                     setZoom(1);
                     setPosX(0);
                     setPosY(0);
                   }}
-                  className="rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-300"
+                  className="cursor-pointer rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-300"
                 >
                   ↺ রিসেট
                 </button>
               </div>
 
-              {/* ▲ ▼ ◀ ▶ (∆) তীর বাটন দিয়ে ধাপে ধাপে সরানো */}
               <div className="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
                 <div className="flex flex-col items-center justify-center">
                   <span className="mb-2 text-xs font-bold text-slate-600">
@@ -1921,41 +1898,46 @@ export default function EditorPage() {
                   <div className="grid grid-cols-3 gap-1.5">
                     <div />
                     <button
+                      type="button"
                       onClick={() => nudgePosition(0, -6)}
-                      className="flex h-11 w-11 items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
+                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
                       aria-label="উপরে সরান"
                     >
                       ▲
                     </button>
                     <div />
                     <button
+                      type="button"
                       onClick={() => nudgePosition(-6, 0)}
-                      className="flex h-11 w-11 items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
+                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
                       aria-label="বামে সরান"
                     >
                       ◀
                     </button>
                     <button
+                      type="button"
                       onClick={() => {
                         setPosX(0);
                         setPosY(0);
                       }}
-                      className="flex h-11 w-11 items-center justify-center rounded-xl bg-green-100 text-sm font-bold text-green-900 active:scale-95"
+                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl bg-green-100 text-sm font-bold text-green-900 active:scale-95"
                       title="মাঝে আনুন"
                     >
                       ●
                     </button>
                     <button
+                      type="button"
                       onClick={() => nudgePosition(6, 0)}
-                      className="flex h-11 w-11 items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
+                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
                       aria-label="ডানে সরান"
                     >
                       ▶
                     </button>
                     <div />
                     <button
+                      type="button"
                       onClick={() => nudgePosition(0, 6)}
-                      className="flex h-11 w-11 items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
+                      className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border bg-white text-lg font-bold text-green-800 shadow-sm active:scale-95"
                       aria-label="নিচে সরান"
                     >
                       ▼
@@ -1964,7 +1946,6 @@ export default function EditorPage() {
                   </div>
                 </div>
 
-                {/* জুম ও স্লাইডার কন্ট্রোল */}
                 <div className="space-y-3">
                   <div>
                     <div className="mb-1 flex items-center justify-between">
@@ -1973,14 +1954,16 @@ export default function EditorPage() {
                       </span>
                       <div className="flex gap-1.5">
                         <button
+                          type="button"
                           onClick={() => nudgeZoom(-0.1)}
-                          className="rounded-lg border bg-white px-2.5 py-0.5 text-sm font-bold shadow-sm active:scale-95"
+                          className="cursor-pointer rounded-lg border bg-white px-2.5 py-0.5 text-sm font-bold shadow-sm active:scale-95"
                         >
                           −
                         </button>
                         <button
+                          type="button"
                           onClick={() => nudgeZoom(0.1)}
-                          className="rounded-lg border bg-white px-2.5 py-0.5 text-sm font-bold shadow-sm active:scale-95"
+                          className="cursor-pointer rounded-lg border bg-white px-2.5 py-0.5 text-sm font-bold shadow-sm active:scale-95"
                         >
                           +
                         </button>
@@ -2028,19 +2011,20 @@ export default function EditorPage() {
               </div>
             </section>
 
-            {/* ডাউনলোড, শেয়ার ও লিংক তৈরি */}
             <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <button
+                  type="button"
                   onClick={downloadPoster}
-                  className="w-full rounded-xl bg-green-700 p-4 text-base font-bold text-white shadow-lg transition hover:bg-green-800 active:scale-95"
+                  className="w-full cursor-pointer rounded-xl bg-green-700 p-4 text-base font-bold text-white shadow-lg transition hover:bg-green-800 active:scale-95"
                 >
                   ⬇ ছবি ডাউনলোড করুন
                 </button>
 
                 <button
+                  type="button"
                   onClick={sharePosterImage}
-                  className="w-full rounded-xl bg-red-600 p-4 text-base font-bold text-white shadow-lg transition hover:bg-red-700 active:scale-95"
+                  className="w-full cursor-pointer rounded-xl bg-red-600 p-4 text-base font-bold text-white shadow-lg transition hover:bg-red-700 active:scale-95"
                 >
                   📤 ছবি শেয়ার করুন
                 </button>
@@ -2052,15 +2036,15 @@ export default function EditorPage() {
                 </p>
               )}
 
-              {/* শেয়ারযোগ্য লিংক তৈরি */}
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-bold text-slate-800">
                     🚩 বন্ধুদের জন্য পোস্টার লিংক
                   </span>
                   <button
+                    type="button"
                     onClick={createShareLink}
-                    className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-slate-900 active:scale-95"
+                    className="cursor-pointer rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-slate-900 active:scale-95"
                   >
                     🔗 লিংক তৈরি করুন
                   </button>
@@ -2075,8 +2059,9 @@ export default function EditorPage() {
                         className="w-full rounded-lg border bg-white px-2.5 py-2 text-xs text-slate-700"
                       />
                       <button
+                        type="button"
                         onClick={copyShareLink}
-                        className="shrink-0 rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white"
+                        className="shrink-0 cursor-pointer rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white"
                       >
                         {linkCopied ? "কপি ✓" : "কপি"}
                       </button>
@@ -2109,8 +2094,9 @@ export default function EditorPage() {
               </div>
 
               <button
+                type="button"
                 onClick={() => goToStep(3)}
-                className="w-full rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
+                className="w-full cursor-pointer rounded-xl bg-slate-200 p-3 text-sm font-bold text-slate-800"
               >
                 ◀ ক্যাপশন বা ডিজাইন বদলাতে পেছনে যান
               </button>
