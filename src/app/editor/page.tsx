@@ -1357,7 +1357,6 @@ export default function EditorPage() {
   const [posX, setPosX] = useState(0);
   const [posY, setPosY] = useState(0);
 
-  // ImgBB শেয়ার ও লোডিং স্টেট
   const [isUploading, setIsUploading] = useState(false);
   const [loadingMsgIndex, setLoadingMsgIndex] = useState(0);
   const [uploadError, setUploadError] = useState("");
@@ -1365,11 +1364,9 @@ export default function EditorPage() {
   const [copiedType, setCopiedType] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState("");
 
-  // শেয়ার করা লিংক থেকে আসা পোস্টার দেখার স্টেট
   const [sharedPosterImg, setSharedPosterImg] = useState("");
   const [sharedSenderName, setSharedSenderName] = useState("");
 
-  // লোডিং এনিমেশনের বার্তা ঘোরানো
   useEffect(() => {
     if (!isUploading) return;
     const interval = setInterval(() => {
@@ -1378,7 +1375,6 @@ export default function EditorPage() {
     return () => clearInterval(interval);
   }, [isUploading]);
 
-  // শেয়ার করা লিংক থেকে তথ্য বা ছবি লোড করা
   useEffect(() => {
     if (typeof window === "undefined") return;
     const timer = setTimeout(() => {
@@ -1418,7 +1414,6 @@ export default function EditorPage() {
     return () => clearTimeout(timer);
   }, []);
 
-  // বাংলা Google Fonts লোড করা
   useEffect(() => {
     const linkId = "victory-poster-google-fonts";
     let active = true;
@@ -1453,7 +1448,6 @@ export default function EditorPage() {
     };
   }, []);
 
-  // ছবি প্রিলোড করা
   useEffect(() => {
     if (!photo) return;
 
@@ -1474,7 +1468,6 @@ export default function EditorPage() {
 
   const activeImg = photo ? loadedImg : null;
 
-  // ক্যানভাস রেন্ডারিং
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1568,7 +1561,6 @@ export default function EditorPage() {
     link.click();
   }
 
-  // ImgBB API v1 ব্যবহার করে আসল পোস্টার ছবি আপলোড ও লিংক তৈরি
   async function uploadToImgbbAndCreateLink() {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1619,6 +1611,28 @@ export default function EditorPage() {
         viewerUrl,
         appShareUrl,
       });
+
+      // হোমপেজের ডান-থেকে-বামে গ্যালারিতে সেভ করা
+      try {
+        const existing = JSON.parse(
+          localStorage.getItem("amar_bijoy_gallery") || "[]"
+        );
+        const newItem = {
+          id: `user-${Date.now()}`,
+          design,
+          designName:
+            designs.find((d) => d.id === design)?.name || "বিজয় পোস্টার",
+          name: name.trim() || "বাংলাদেশি",
+          district: district.trim() || "বাংলাদেশ",
+          imageUrl: directUrl,
+          isUserCreated: true,
+        };
+        const updated = [
+          newItem,
+          ...(Array.isArray(existing) ? existing : []),
+        ].slice(0, 12);
+        localStorage.setItem("amar_bijoy_gallery", JSON.stringify(updated));
+      } catch {}
     } catch (err) {
       const msg =
         err instanceof Error
@@ -1675,13 +1689,9 @@ export default function EditorPage() {
 
   return (
     <main className="min-h-screen bg-slate-100 px-3 py-4">
-      {/* ================================================================= */}
-      {/* দেশের জন্য বিশেষ লাল-সবুজের লোডিং এনিমেশন (ImgBB আপলোডের সময়) */}
-      {/* ================================================================= */}
       {isUploading && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-emerald-950/85 p-4 backdrop-blur-md">
           <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border-2 border-amber-300/60 bg-gradient-to-b from-[#043b24] via-[#022416] to-[#01160d] p-7 text-center text-white shadow-2xl">
-            {/* ঘূর্ণায়মান সোনালী আলোকরশ্মি */}
             <div
               className="pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full opacity-20"
               style={{
@@ -1691,13 +1701,9 @@ export default function EditorPage() {
               }}
             />
 
-            {/* লাল-সবুজের অ্যানিমেটেড এমব্লেম */}
             <div className="relative mx-auto mb-5 flex h-28 w-28 items-center justify-center">
-              {/* বাইরের ঘূর্ণায়মান বর্ডার */}
               <div className="absolute inset-0 animate-spin rounded-full border-4 border-dashed border-amber-300/80 border-t-red-500" />
-              {/* পালস হওয়া সবুজ বৃত্ত */}
               <div className="absolute inset-2 animate-pulse rounded-full bg-emerald-700/60" />
-              {/* ভেতরের রক্তিম সূর্য ও বাংলাদেশের পতাকা */}
               <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-red-700 shadow-[0_0_28px_rgba(239,68,68,0.85)]">
                 <svg
                   viewBox="0 0 60 36"
@@ -1718,7 +1724,6 @@ export default function EditorPage() {
               {loadingMessages[loadingMsgIndex]}
             </p>
 
-            {/* লাল-সবুজের অ্যানিমেটেড প্রগ্রেস বার */}
             <div className="relative mt-4 h-2.5 w-full overflow-hidden rounded-full border border-amber-300/30 bg-emerald-950">
               <div className="h-full w-2/3 animate-pulse rounded-full bg-gradient-to-r from-emerald-500 via-red-500 to-amber-300" />
             </div>
@@ -1743,9 +1748,6 @@ export default function EditorPage() {
           </p>
         </header>
 
-        {/* =============================================================== */}
-        {/* কেউ শেয়ার করা লিংক খুললে সরাসরি তার বন্ধুর পোস্টার দেখাবে */}
-        {/* =============================================================== */}
         {sharedPosterImg ? (
           <section className="space-y-4 rounded-2xl border-2 border-green-600 bg-white p-4 shadow-lg">
             <div className="text-center">
@@ -1789,7 +1791,6 @@ export default function EditorPage() {
           </section>
         ) : (
           <>
-            {/* ধাপে ধাপে নেভিগেশন বার */}
             <nav className="sticky top-2 z-20 grid grid-cols-4 gap-1.5 rounded-2xl bg-white/95 p-2 shadow-md backdrop-blur">
               {steps.map((s) => (
                 <button
@@ -1807,7 +1808,6 @@ export default function EditorPage() {
               ))}
             </nav>
 
-            {/* ধাপ ১: আপনার তথ্য ও ছবি */}
             {step === 1 && (
               <section className="space-y-4 rounded-2xl bg-white p-4 shadow">
                 <h2 className="text-xl font-bold text-green-900">
@@ -1871,7 +1871,6 @@ export default function EditorPage() {
               </section>
             )}
 
-            {/* লাইভ পোস্টার প্রিভিউ (ক্যানভাস সবসময় মাউন্ট থাকে) */}
             <section
               className={
                 step >= 2 ? "rounded-2xl bg-white p-3 shadow" : "hidden"
@@ -1894,7 +1893,6 @@ export default function EditorPage() {
               />
             </section>
 
-            {/* ধাপ ২: ডিজাইন নির্বাচন */}
             {step === 2 && (
               <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
                 <h2 className="text-xl font-bold text-green-900">
@@ -1943,7 +1941,6 @@ export default function EditorPage() {
               </section>
             )}
 
-            {/* ধাপ ৩: বিজয়ের ক্যাপশন / বাণী */}
             {step === 3 && (
               <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
                 <div className="flex items-center justify-between">
@@ -2045,7 +2042,6 @@ export default function EditorPage() {
               </section>
             )}
 
-            {/* ধাপ ৪: পোস্টারের নিচেই ছবি সাজান + ডাউনলোড + শেয়ার + ImgBB লিংক */}
             {step === 4 && (
               <>
                 <section className="space-y-4 rounded-2xl bg-white p-4 shadow">
@@ -2198,7 +2194,6 @@ export default function EditorPage() {
                   </div>
                 </section>
 
-                {/* ডাউনলোড, শেয়ার ও ImgBB ছবিসহ লিংক */}
                 <section className="space-y-3 rounded-2xl bg-white p-4 shadow">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <button
@@ -2224,7 +2219,6 @@ export default function EditorPage() {
                     </p>
                   )}
 
-                  {/* ImgBB লিংক তৈরি সেকশন */}
                   <div className="rounded-xl border border-green-200 bg-green-50/60 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -2255,7 +2249,6 @@ export default function EditorPage() {
 
                     {imgbbResult && (
                       <div className="mt-3 space-y-2.5 border-t border-green-200 pt-3">
-                        {/* অ্যাপ লিংক */}
                         <div>
                           <label className="mb-1 block text-[11px] font-bold text-green-900">
                             ১. অ্যাপের শেয়ার লিংক (বন্ধুরা নিজের ছবি দিয়েও বানাতে পারবে):
@@ -2278,7 +2271,6 @@ export default function EditorPage() {
                           </div>
                         </div>
 
-                        {/* ImgBB ভিউয়ার লিংক */}
                         <div>
                           <label className="mb-1 block text-[11px] font-bold text-green-900">
                             ২. সরাসরি ছবির লিংক (WhatsApp/FB প্রিভিউসহ):
@@ -2301,7 +2293,6 @@ export default function EditorPage() {
                           </div>
                         </div>
 
-                        {/* সরাসরি WhatsApp ও Facebook বাটন */}
                         <div className="flex flex-wrap gap-2 pt-1">
                           <a
                             href={`https://wa.me/?text=${encodeURIComponent(
