@@ -1367,7 +1367,6 @@ export default function EditorPage() {
   const [copiedType, setCopiedType] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState("");
 
-  // শেয়ার করা পোস্টার দেখার স্টেট
   const [sharedPosterImg, setSharedPosterImg] = useState("");
   const [sharedSenderName, setSharedSenderName] = useState("");
   const [sharedPosterId, setSharedPosterId] = useState<number | null>(null);
@@ -1614,31 +1613,68 @@ export default function EditorPage() {
     setUploadError("");
 
     try {
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png")
+      const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+      const base64Image = jpegDataUrl.split(",")[1] ?? "";
+      const jpegBlob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.92)
       );
-      if (!blob) throw new Error("পোস্টার তৈরি করা যায়নি।");
 
-      const formData = new FormData();
-      formData.append("key", IMGBB_API_KEY);
-      formData.append("image", blob, `amar-bijoy-${design}.png`);
-      formData.append("name", `amar-bijoy-${design}-${Date.now()}`);
+      let directUrl = "";
+      let viewerUrl = "";
 
-      const response = await fetch("https://api.imgbb.com/1/upload", {
-        method: "POST",
-        body: formData,
-      });
+      // ১. প্রথমে ImgBB API v1-এ আপলোডের চেষ্টা
+      try {
+        const formData = new FormData();
+        formData.append("image", base64Image);
+        formData.append("name", `amar-bijoy-${design}-${Date.now()}`);
 
-      const json = await response.json();
-
-      if (!response.ok || !json?.success || !json?.data?.url) {
-        throw new Error(
-          json?.error?.message || "ছবি আপলোড করতে সমস্যা হয়েছে।"
+        const response = await fetch(
+          `https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`,
+          {
+            method: "POST",
+            body: formData,
+          }
         );
+        const json = await response.json();
+
+        if (response.ok && json?.success && json?.data?.url) {
+          directUrl = json.data.url;
+          viewerUrl = json.data.url_viewer || json.data.url;
+        }
+      } catch {
+        // ImgBB ব্যর্থ হলে Supabase Storage ব্যাকআপে যাবে
       }
 
-      const directUrl: string = json.data.url;
-      const viewerUrl: string = json.data.url_viewer || json.data.url;
+      // ২. ImgBB এরর দিলে অটোমেটিক Supabase Storage-এ আপলোড
+      if (!directUrl && supabase && jpegBlob) {
+        const fileName = `poster-${design}-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 7)}.jpg`;
+
+        const { data: storageData, error: storageError } =
+          await supabase.storage.from("posters").upload(fileName, jpegBlob, {
+            contentType: "image/jpeg",
+            upsert: false,
+          });
+
+        if (storageError) {
+          throw new Error(`Storage error: ${storageError.message}`);
+        }
+
+        if (storageData?.path) {
+          const { data: publicData } = supabase.storage
+            .from("posters")
+            .getPublicUrl(storageData.path);
+          directUrl = publicData.publicUrl;
+          viewerUrl = publicData.publicUrl;
+        }
+      }
+
+      if (!directUrl) {
+        throw new Error(
+          "ছবি আপলোড করা যায়নি। দয়া করে আবার চেষ্টা করুন বা ইন্টারনেট চেক করুন।"
+        );
+      }
 
       const fallbackParams = new URLSearchParams();
       fallbackParams.set("poster", directUrl);
@@ -1650,29 +1686,29 @@ export default function EditorPage() {
           ? `${window.location.origin}${window.location.pathname}?${fallbackParams.toString()}`
           : viewerUrl;
 
-      // Supabase-এ সেভ করে শর্ট লিংক (?id=...) তৈরি করা
+      // ৩. Supabase ডাটাবেসে (posters টেবিলে) সেভ করা
       if (supabase) {
-        try {
-          const { data: savedRow } = await supabase
-            .from("posters")
-            .insert({
-              name: (name.trim() || "বাংলাদেশি").slice(0, 80),
-              district: (district.trim() || "বাংলাদেশ").slice(0, 60),
-              design,
-              design_name:
-                designs.find((d) => d.id === design)?.name || "বিজয় পোস্টার",
-              caption: caption.trim().slice(0, 250),
-              image_url: directUrl,
-              is_public: isPublic,
-            })
-            .select("id")
-            .single();
+        const { data: savedRow, error: dbError } = await supabase
+          .from("posters")
+          .insert({
+            name: (name.trim() || "বাংলাদেশি").slice(0, 80),
+            district: (district.trim() || "বাংলাদেশ").slice(0, 60),
+            design,
+            design_name:
+              designs.find((d) => d.id === design)?.name || "বিজয় পোস্টার",
+            caption: caption.trim().slice(0, 250),
+            image_url: directUrl,
+            is_public: isPublic,
+          })
+          .select("id")
+          .single();
 
-          if (savedRow?.id && typeof window !== "undefined") {
-            appShareUrl = `${window.location.origin}${window.location.pathname}?id=${savedRow.id}`;
-          }
-        } catch {
-          // Supabase সাময়িকভাবে বন্ধ থাকলে fallback লিংক কাজ করবে
+        if (dbError) {
+          throw new Error(`Database error: ${dbError.message}`);
+        }
+
+        if (savedRow?.id && typeof window !== "undefined") {
+          appShareUrl = `${window.location.origin}${window.location.pathname}?id=${savedRow.id}`;
         }
       }
 
@@ -1682,7 +1718,6 @@ export default function EditorPage() {
         appShareUrl,
       });
 
-      // লোকাল গ্যালারিতেও ব্যাকআপ সেভ
       try {
         const existing = JSON.parse(
           localStorage.getItem("amar_bijoy_gallery") || "[]"
