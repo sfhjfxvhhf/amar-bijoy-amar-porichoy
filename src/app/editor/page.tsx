@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { supabase } from "../../lib/supabase";
 
 const IMGBB_API_KEY = "7331838f5c1dfe8f7f34cfb8db9ae4ef";
 
@@ -70,7 +72,7 @@ const captionCategories: CaptionCategory[] = [
 const loadingMessages = [
   "লাখো প্রাণের বিনিময়ে অর্জিত লাল-সবুজের বাংলাদেশ...",
   "আপনার বিজয়ের পোস্টারটি ক্লাউডে সংরক্ষণ হচ্ছে...",
-  "শেয়ার করার জন্য স্থায়ী লিংক তৈরি হচ্ছে...",
+  "শেয়ার করার জন্য স্থায়ী শর্ট লিংক তৈরি হচ্ছে...",
   "আর মাত্র কয়েক মুহূর্ত! বিজয়ের শুভেচ্ছা...",
 ];
 
@@ -1357,6 +1359,7 @@ export default function EditorPage() {
   const [posX, setPosX] = useState(0);
   const [posY, setPosY] = useState(0);
 
+  const [isPublic, setIsPublic] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
   const [loadingMsgIndex, setLoadingMsgIndex] = useState(0);
   const [uploadError, setUploadError] = useState("");
@@ -1364,8 +1367,12 @@ export default function EditorPage() {
   const [copiedType, setCopiedType] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState("");
 
+  // শেয়ার করা পোস্টার দেখার স্টেট
   const [sharedPosterImg, setSharedPosterImg] = useState("");
   const [sharedSenderName, setSharedSenderName] = useState("");
+  const [sharedPosterId, setSharedPosterId] = useState<number | null>(null);
+  const [sharedLikes, setSharedLikes] = useState(0);
+  const [hasLikedShared, setHasLikedShared] = useState(false);
 
   useEffect(() => {
     if (!isUploading) return;
@@ -1377,13 +1384,35 @@ export default function EditorPage() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    let cancelled = false;
+
     const timer = setTimeout(() => {
       const params = new URLSearchParams(window.location.search);
+      const idParam = params.get("id");
       const posterParam = params.get("poster");
       const d = params.get("design");
       const n = params.get("name");
       const dist = params.get("district");
       const c = params.get("caption");
+
+      if (idParam && supabase) {
+        supabase
+          .from("posters")
+          .select("id, name, district, design, caption, image_url, likes")
+          .eq("id", Number(idParam))
+          .single()
+          .then(({ data }) => {
+            if (!cancelled && data) {
+              setSharedPosterImg(data.image_url);
+              setSharedSenderName(data.name);
+              setSharedPosterId(data.id);
+              setSharedLikes(data.likes ?? 0);
+              if (data.design && designs.some((i) => i.id === data.design)) {
+                setDesign(data.design);
+              }
+            }
+          });
+      }
 
       if (posterParam) {
         setSharedPosterImg(posterParam);
@@ -1407,11 +1436,15 @@ export default function EditorPage() {
         setCaption(c);
         hasTemplateParams = true;
       }
-      if (!posterParam && hasTemplateParams) {
-        setStep(4);
+      if (!idParam && !posterParam && hasTemplateParams) {
+        setStep(2);
       }
     }, 0);
-    return () => clearTimeout(timer);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -1561,6 +1594,17 @@ export default function EditorPage() {
     link.click();
   }
 
+  async function handleSharedLike() {
+    if (!sharedPosterId || !supabase || hasLikedShared) return;
+    setHasLikedShared(true);
+    setSharedLikes((prev) => prev + 1);
+    try {
+      await supabase.rpc("increment_poster_likes", {
+        poster_id: sharedPosterId,
+      });
+    } catch {}
+  }
+
   async function uploadToImgbbAndCreateLink() {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1596,15 +1640,41 @@ export default function EditorPage() {
       const directUrl: string = json.data.url;
       const viewerUrl: string = json.data.url_viewer || json.data.url;
 
-      const appParams = new URLSearchParams();
-      appParams.set("poster", directUrl);
-      appParams.set("design", design);
-      if (name.trim()) appParams.set("name", name.trim());
+      const fallbackParams = new URLSearchParams();
+      fallbackParams.set("poster", directUrl);
+      fallbackParams.set("design", design);
+      if (name.trim()) fallbackParams.set("name", name.trim());
 
-      const appShareUrl =
+      let appShareUrl =
         typeof window !== "undefined"
-          ? `${window.location.origin}${window.location.pathname}?${appParams.toString()}`
+          ? `${window.location.origin}${window.location.pathname}?${fallbackParams.toString()}`
           : viewerUrl;
+
+      // Supabase-এ সেভ করে শর্ট লিংক (?id=...) তৈরি করা
+      if (supabase) {
+        try {
+          const { data: savedRow } = await supabase
+            .from("posters")
+            .insert({
+              name: (name.trim() || "বাংলাদেশি").slice(0, 80),
+              district: (district.trim() || "বাংলাদেশ").slice(0, 60),
+              design,
+              design_name:
+                designs.find((d) => d.id === design)?.name || "বিজয় পোস্টার",
+              caption: caption.trim().slice(0, 250),
+              image_url: directUrl,
+              is_public: isPublic,
+            })
+            .select("id")
+            .single();
+
+          if (savedRow?.id && typeof window !== "undefined") {
+            appShareUrl = `${window.location.origin}${window.location.pathname}?id=${savedRow.id}`;
+          }
+        } catch {
+          // Supabase সাময়িকভাবে বন্ধ থাকলে fallback লিংক কাজ করবে
+        }
+      }
 
       setImgbbResult({
         directUrl,
@@ -1612,7 +1682,7 @@ export default function EditorPage() {
         appShareUrl,
       });
 
-      // হোমপেজের ডান-থেকে-বামে গ্যালারিতে সেভ করা
+      // লোকাল গ্যালারিতেও ব্যাকআপ সেভ
       try {
         const existing = JSON.parse(
           localStorage.getItem("amar_bijoy_gallery") || "[]"
@@ -1736,16 +1806,25 @@ export default function EditorPage() {
       )}
 
       <div className="mx-auto max-w-2xl space-y-4">
-        <header className="rounded-2xl bg-green-900 px-4 py-4 text-center text-white shadow-lg">
-          <div className="flex items-center justify-center gap-2">
+        <header className="flex items-center justify-between rounded-2xl bg-green-900 px-4 py-3.5 text-white shadow-lg">
+          <div className="flex items-center gap-2">
             <span className="text-2xl">🇧🇩</span>
-            <h1 className="text-xl font-bold sm:text-2xl">
-              আমার বিজয়, আমার পরিচয়
-            </h1>
+            <div>
+              <h1 className="text-lg font-bold leading-tight sm:text-xl">
+                আমার বিজয়, আমার পরিচয়
+              </h1>
+              <p className="text-[11px] text-green-100">
+                ধাপে ধাপে বিজয় দিবসের পোস্টার তৈরি
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-xs text-green-100 sm:text-sm">
-            ধাপে ধাপে নিজের ছবি ও ক্যাপশনে তৈরি করুন বিজয় দিবসের পোস্টার
-          </p>
+
+          <Link
+            href="/"
+            className="shrink-0 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/25"
+          >
+            🏠 হোমপেজ
+          </Link>
         </header>
 
         {sharedPosterImg ? (
@@ -1768,26 +1847,41 @@ export default function EditorPage() {
               className="w-full rounded-xl border shadow"
             />
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {sharedPosterId && (
+                <button
+                  type="button"
+                  onClick={handleSharedLike}
+                  className={`cursor-pointer rounded-xl px-4 py-2.5 text-sm font-bold shadow transition active:scale-95 ${
+                    hasLikedShared
+                      ? "bg-red-600 text-white"
+                      : "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                  }`}
+                >
+                  ❤️ ভালোবাসা দিন ({sharedLikes})
+                </button>
+              )}
               <a
                 href={sharedPosterImg}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-center rounded-xl bg-slate-800 p-3.5 text-sm font-bold text-white shadow"
+                className="rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-bold text-white shadow"
               >
                 🔍 বড় করে দেখুন / সেভ করুন
               </a>
-              <button
-                type="button"
-                onClick={() => {
-                  setSharedPosterImg("");
-                  goToStep(1);
-                }}
-                className="cursor-pointer rounded-xl bg-green-700 p-3.5 text-sm font-bold text-white shadow hover:bg-green-800"
-              >
-                ✨ নিজের ছবি দিয়ে তৈরি করুন
-              </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSharedPosterImg("");
+                setSharedPosterId(null);
+                goToStep(1);
+              }}
+              className="w-full cursor-pointer rounded-xl bg-green-700 p-3.5 text-sm font-bold text-white shadow hover:bg-green-800"
+            >
+              ✨ আপনিও নিজের ছবি দিয়ে তৈরি করুন
+            </button>
           </section>
         ) : (
           <>
@@ -2220,6 +2314,16 @@ export default function EditorPage() {
                   )}
 
                   <div className="rounded-xl border border-green-200 bg-green-50/60 p-3.5">
+                    <label className="mb-2.5 flex cursor-pointer items-center gap-2 text-xs font-semibold text-green-950">
+                      <input
+                        type="checkbox"
+                        checked={isPublic}
+                        onChange={(e) => setIsPublic(e.target.checked)}
+                        className="h-4 w-4 accent-green-700"
+                      />
+                      হোমপেজের লাইভ গ্যালারিতে আমার পোস্টার দেখান 🇧🇩
+                    </label>
+
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-bold text-green-950">
@@ -2251,7 +2355,7 @@ export default function EditorPage() {
                       <div className="mt-3 space-y-2.5 border-t border-green-200 pt-3">
                         <div>
                           <label className="mb-1 block text-[11px] font-bold text-green-900">
-                            ১. অ্যাপের শেয়ার লিংক (বন্ধুরা নিজের ছবি দিয়েও বানাতে পারবে):
+                            ১. অ্যাপের শর্ট শেয়ার লিংক:
                           </label>
                           <div className="flex gap-2">
                             <input
