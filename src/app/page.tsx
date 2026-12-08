@@ -1,16 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { supabase } from "../lib/supabase";
 
 type ShowcaseItem = {
   id: string;
+  dbId?: number;
   design: string;
   designName: string;
   name: string;
   district: string;
   imageUrl: string;
+  likes: number;
   isUserCreated?: boolean;
+};
+
+type DbPosterRow = {
+  id: number;
+  name: string;
+  district: string;
+  design: string;
+  design_name: string;
+  image_url: string;
+  likes: number;
 };
 
 const sampleConfigs = [
@@ -21,6 +34,7 @@ const sampleConfigs = [
     name: "তানভীর আহমেদ",
     district: "ঢাকা",
     shirtColor: "#0a5c38",
+    likes: 24,
   },
   {
     id: "sample-2",
@@ -29,6 +43,7 @@ const sampleConfigs = [
     name: "নুসরাত জাহান",
     district: "চট্টগ্রাম",
     shirtColor: "#9e1c28",
+    likes: 19,
   },
   {
     id: "sample-3",
@@ -37,6 +52,7 @@ const sampleConfigs = [
     name: "রাফি উল ইসলাম",
     district: "সিলেট",
     shirtColor: "#144973",
+    likes: 31,
   },
   {
     id: "sample-4",
@@ -45,6 +61,7 @@ const sampleConfigs = [
     name: "সুমাইয়া আক্তার",
     district: "খুলনা",
     shirtColor: "#b82535",
+    likes: 17,
   },
   {
     id: "sample-5",
@@ -53,6 +70,7 @@ const sampleConfigs = [
     name: "মাহমুদুল হাসান",
     district: "রাজশাহী",
     shirtColor: "#0d452f",
+    likes: 28,
   },
   {
     id: "sample-6",
@@ -61,10 +79,10 @@ const sampleConfigs = [
     name: "আরিফুল ইসলাম",
     district: "বরিশাল",
     shirtColor: "#6e4726",
+    likes: 22,
   },
 ];
 
-// হোমপেজের শোকেসের জন্য লাইভ স্যাম্পল পোস্টার জেনারেটর (৩৬০x৪৫০ মিনিয়েচার)
 function createSamplePosterDataUrl(cfg: (typeof sampleConfigs)[number]): string {
   const canvas = document.createElement("canvas");
   canvas.width = 360;
@@ -340,27 +358,94 @@ function createSamplePosterDataUrl(cfg: (typeof sampleConfigs)[number]): string 
 
 export default function HomePage() {
   const [posters, setPosters] = useState<ShowcaseItem[]>([]);
+  const [totalCount, setTotalCount] = useState<number>(0);
+  const [topDistricts, setTopDistricts] = useState<
+    { district: string; count: number }[]
+  >([]);
+  const [likedIds, setLikedIds] = useState<number[]>([]);
   const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
     let active = true;
 
-    const buildShowcase = () => {
-      let userPosters: ShowcaseItem[] = [];
+    const loadAllPosters = async () => {
+      let dbItems: ShowcaseItem[] = [];
+      let dbCount = 0;
+
+      // ১. Supabase থেকে আসল ইউজারদের পোস্টার, মোট সংখ্যা ও জেলার তালিকা আনা
+      if (supabase) {
+        try {
+          const { data, count } = await supabase
+            .from("posters")
+            .select(
+              "id, name, district, design, design_name, image_url, likes",
+              { count: "exact" }
+            )
+            .order("created_at", { ascending: false })
+            .limit(24);
+
+          if (data && Array.isArray(data)) {
+            dbCount = count ?? data.length;
+            dbItems = (data as DbPosterRow[]).map((row) => ({
+              id: `db-${row.id}`,
+              dbId: row.id,
+              design: row.design,
+              designName: row.design_name,
+              name: row.name,
+              district: row.district,
+              imageUrl: row.image_url,
+              likes: row.likes ?? 0,
+              isUserCreated: true,
+            }));
+          }
+
+          // সব জেলার সঠিক হিসাবের জন্য
+          const { data: distRows } = await supabase
+            .from("posters")
+            .select("district")
+            .limit(500);
+
+          if (distRows && Array.isArray(distRows)) {
+            const distMap: Record<string, number> = {};
+            distRows.forEach((r) => {
+              const d = typeof r.district === "string" ? r.district.trim() : "";
+              if (d) distMap[d] = (distMap[d] || 0) + 1;
+            });
+            const sortedDist = Object.entries(distMap)
+              .map(([district, cnt]) => ({ district, count: cnt }))
+              .sort((a, b) => b.count - a.count)
+              .slice(0, 5);
+            if (active) setTopDistricts(sortedDist);
+          }
+        } catch {
+          // নেটওয়ার্ক সমস্যা হলে নিচের ব্যাকআপ দেখাবে
+        }
+      }
+
+      // ২. লোকাল ব্রাউজার ব্যাকআপ (যদি Supabase-এ না থাকে)
+      let localItems: ShowcaseItem[] = [];
       try {
         const raw = localStorage.getItem("amar_bijoy_gallery");
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
-            userPosters = parsed.filter(
-              (item) => item && typeof item.imageUrl === "string"
-            );
+            const existingUrls = new Set(dbItems.map((i) => i.imageUrl));
+            localItems = parsed
+              .filter(
+                (item) =>
+                  item &&
+                  typeof item.imageUrl === "string" &&
+                  !existingUrls.has(item.imageUrl)
+              )
+              .map((item) => ({
+                ...item,
+                likes: typeof item.likes === "number" ? item.likes : 1,
+              }));
           }
         }
-      } catch {
-        // localStorage পাওয়া না গেলে ইগনোর করবে
-      }
+      } catch {}
 
+      // ৩. ৬টি আসল ডিজাইনের স্যাম্পল পোস্টার
       const samples: ShowcaseItem[] = sampleConfigs.map((cfg) => ({
         id: cfg.id,
         design: cfg.design,
@@ -368,10 +453,12 @@ export default function HomePage() {
         name: cfg.name,
         district: cfg.district,
         imageUrl: createSamplePosterDataUrl(cfg),
+        likes: cfg.likes,
       }));
 
       if (active) {
-        setPosters([...userPosters, ...samples]);
+        setPosters([...dbItems, ...localItems, ...samples]);
+        setTotalCount(dbCount || localItems.length);
       }
     };
 
@@ -388,22 +475,41 @@ export default function HomePage() {
             document.fonts.load('700 40px "Hind Siliguri"'),
             document.fonts.load('700 40px "Noto Serif Bengali"'),
           ])
-            .then(buildShowcase)
-            .catch(buildShowcase);
+            .then(() => loadAllPosters())
+            .catch(() => loadAllPosters());
         } else {
-          buildShowcase();
+          loadAllPosters();
         }
       };
       document.head.appendChild(link);
     }
 
-    const timer = setTimeout(buildShowcase, 0);
+    const timer = setTimeout(() => {
+      loadAllPosters();
+    }, 0);
 
     return () => {
       active = false;
       clearTimeout(timer);
     };
   }, []);
+
+  async function handleLike(e: MouseEvent, dbId?: number) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!dbId || !supabase || likedIds.includes(dbId)) return;
+
+    setLikedIds((prev) => [...prev, dbId]);
+    setPosters((prev) =>
+      prev.map((item) =>
+        item.dbId === dbId ? { ...item, likes: item.likes + 1 } : item
+      )
+    );
+
+    try {
+      await supabase.rpc("increment_poster_likes", { poster_id: dbId });
+    } catch {}
+  }
 
   const marqueeList = posters.length > 0 ? [...posters, ...posters] : [];
 
@@ -419,7 +525,7 @@ export default function HomePage() {
           }
         }
         .animate-marquee-rtl {
-          animation: marqueeRTL 34s linear infinite;
+          animation: marqueeRTL 38s linear infinite;
         }
       `}</style>
 
@@ -446,7 +552,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <section className="relative overflow-hidden px-4 pb-10 pt-10 text-center sm:pt-14">
+      <section className="relative overflow-hidden px-4 pb-8 pt-10 text-center sm:pt-14">
         <div className="pointer-events-none absolute left-1/2 top-12 h-72 w-72 -translate-x-1/2 rounded-full bg-red-600/20 blur-3xl" />
         <div className="pointer-events-none absolute -left-20 top-24 h-72 w-72 rounded-full bg-emerald-500/15 blur-3xl" />
 
@@ -483,6 +589,26 @@ export default function HomePage() {
               👇 তৈরিকৃত পোস্টার দেখুন
             </a>
           </div>
+
+          {/* লাইভ কাউন্টার ও শীর্ষ জেলা ব্যাজ (সবসময় দৃশ্যমান) */}
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5 text-xs">
+            <span className="rounded-full border border-emerald-500/60 bg-emerald-900/80 px-4 py-2 font-bold text-emerald-100 shadow">
+              🎉 মোট তৈরি পোস্টার: {totalCount} টি
+            </span>
+
+            {topDistricts.length > 0 ? (
+              <span className="rounded-full border border-amber-400/50 bg-amber-500/15 px-4 py-2 font-bold text-amber-200 shadow">
+                🏆 শীর্ষ জেলা:{" "}
+                {topDistricts
+                  .map((d) => `${d.district} (${d.count})`)
+                  .join(" • ")}
+              </span>
+            ) : (
+              <span className="rounded-full border border-amber-400/40 bg-amber-500/10 px-4 py-2 font-bold text-amber-200">
+                🏆 প্রথম পোস্টার তৈরি করে আপনার জেলাকে শীর্ষে আনুন!
+              </span>
+            )}
+          </div>
         </div>
       </section>
 
@@ -493,7 +619,7 @@ export default function HomePage() {
               🇧🇩 মানুষের তৈরি বিজয় পোস্টার
             </h2>
             <p className="mt-1 text-xs text-emerald-200/80 sm:text-sm">
-              পোস্টারগুলো ডান থেকে বামে যাচ্ছে • পছন্দের ডিজাইনে ক্লিক করে নিজেরটা বানান
+              পোস্টারগুলো ডান থেকে বামে যাচ্ছে • ❤️ দিন বা ক্লিক করে নিজেরটা বানান
             </p>
           </div>
 
@@ -530,48 +656,68 @@ export default function HomePage() {
                 animationPlayState: isPaused ? "paused" : "running",
               }}
             >
-              {marqueeList.map((item, idx) => (
-                <Link
-                  key={`${item.id}-${idx}`}
-                  href={`/editor?design=${encodeURIComponent(item.design)}`}
-                  className="group relative w-52 shrink-0 overflow-hidden rounded-2xl border border-amber-300/30 bg-[#05291b] p-2.5 shadow-xl transition duration-300 hover:-translate-y-1.5 hover:border-amber-300 sm:w-60"
-                >
-                  <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-emerald-950">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.imageUrl}
-                      alt={`${item.name} - ${item.designName}`}
-                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                    />
+              {marqueeList.map((item, idx) => {
+                const targetHref = item.dbId
+                  ? `/editor?id=${item.dbId}`
+                  : `/editor?design=${encodeURIComponent(item.design)}`;
 
-                    {item.isUserCreated && (
-                      <span className="absolute left-2 top-2 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow">
-                        ★ আপনার তৈরি
-                      </span>
-                    )}
+                return (
+                  <Link
+                    key={`${item.id}-${idx}`}
+                    href={targetHref}
+                    className="group relative w-52 shrink-0 overflow-hidden rounded-2xl border border-amber-300/30 bg-[#05291b] p-2.5 shadow-xl transition duration-300 hover:-translate-y-1.5 hover:border-amber-300 sm:w-60"
+                  >
+                    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-emerald-950">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.imageUrl}
+                        alt={`${item.name} - ${item.designName}`}
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                      />
 
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-2.5 opacity-0 transition group-hover:opacity-100">
-                      <span className="inline-block rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white">
-                        এই ডিজাইনে বানান →
+                      {item.isUserCreated && (
+                        <span className="absolute left-2 top-2 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow">
+                          ★ লাইভ ইউজার
+                        </span>
+                      )}
+
+                      {item.dbId && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleLike(e, item.dbId)}
+                          className={`absolute right-2 top-2 z-10 cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold shadow transition active:scale-90 ${
+                            likedIds.includes(item.dbId)
+                              ? "bg-red-600 text-white"
+                              : "bg-black/60 text-white hover:bg-red-600"
+                          }`}
+                        >
+                          ❤️ {item.likes}
+                        </button>
+                      )}
+
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-2.5 opacity-0 transition group-hover:opacity-100">
+                        <span className="inline-block rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white">
+                          {item.dbId ? "পোস্টার দেখুন →" : "এই ডিজাইনে বানান →"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-white">
+                          {item.name}
+                        </p>
+                        <p className="truncate text-[11px] text-amber-200/90">
+                          {item.district}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-lg bg-emerald-900/90 px-2 py-1 text-[10px] font-semibold text-emerald-100">
+                        {item.designName}
                       </span>
                     </div>
-                  </div>
-
-                  <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-white">
-                        {item.name}
-                      </p>
-                      <p className="truncate text-[11px] text-amber-200/90">
-                        {item.district}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-lg bg-emerald-900/90 px-2 py-1 text-[10px] font-semibold text-emerald-100">
-                      {item.designName}
-                    </span>
-                  </div>
-                </Link>
-              ))}
+                  </Link>
+                );
+              })}
             </div>
           )}
         </div>
